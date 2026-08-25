@@ -1,6 +1,6 @@
 # Synapse Surface agent contract
 
-- This project is a generic surface/workspace broker; never embed Harness,
+- This project is a generic layer-shell surface broker; never embed Harness,
   DeepSeek or another provider's business logic in C.
 - Current providers are declarative, versioned data with bounded direct argv.
 - Never shell-evaluate provider arguments, desktop ids, classes or actions.
@@ -11,8 +11,10 @@
 - Runtime state and locks are user-owned mode 0600 under a mode-0700 directory.
 - Provider configuration must be a protected regular file and reject unknown
   schema majors.
-- Hyprland integration is version-gated, linted before reload and deployed with
-  an exact rollback copy.
+- The overlay must anchor to exact output edges, cover the upper shell bar,
+  animate from the top and release keyboard focus completely when hidden.
+- Hyprland gesture integration is version-gated, linted before reload and
+  deployed with an exact rollback copy.
 - Do not change Wi-Fi, restart Hyprland, terminate unrelated windows or bypass
   shortcut inhibitors.
 - Build with strict GCC, Clang, sanitizers, analyzer and x86-64-baseline gates.

@@ -5,25 +5,36 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <json-c/json.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define SURFACE_VERSION "0.1.0-alpha.3"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
+#ifdef __clang__
+#pragma clang diagnostic ignored "-Wc2y-extensions"
+#endif
+#include <gtk/gtk.h>
+#include <gtk-layer-shell/gtk-layer-shell.h>
+#include <vte/vte.h>
+#pragma GCC diagnostic pop
+
+#define SURFACE_VERSION "0.1.0-alpha.4"
 #define CONFIG_LIMIT (64U * 1024U)
-#define OUTPUT_LIMIT (1024U * 1024U)
 #define ARG_MAX_COUNT 8
 #define ARG_MAX_SIZE 512
 #define ID_MAX_SIZE 64
-#define CLASS_MAX_SIZE 128
+#define ANIMATION_MS 240
+#define FRAME_MS 16
 
 #ifndef SURFACE_DATADIR
 #define SURFACE_DATADIR "/usr/share/synapse-surface"
@@ -34,11 +45,24 @@ typedef enum { FORMAT_TEXT, FORMAT_JSON } output_format;
 typedef struct {
     char id[ID_MAX_SIZE + 1];
     char desktop_id[ID_MAX_SIZE + 1];
-    char window_class[CLASS_MAX_SIZE + 1];
     char arguments[ARG_MAX_COUNT][ARG_MAX_SIZE + 1];
     char *argv[ARG_MAX_COUNT + 1];
     size_t argc;
 } provider;
+
+typedef struct {
+    provider current;
+    GtkWidget *window;
+    VteTerminal *terminal;
+    int listener;
+    int current_height;
+    int start_height;
+    int target_height;
+    int64_t animation_start;
+    bool hiding;
+    guint animation_source;
+    unsigned provider_restarts;
+} host_state;
 
 static void usage(FILE *out) {
     fputs("Usage:\n"
@@ -64,18 +88,16 @@ static bool safe_token(const char *value, size_t maximum) {
     return true;
 }
 
-static int copy_json_string(json_object *root, const char *key, char *out, size_t size,
-                            bool (*validator)(const char *, size_t), size_t maximum) {
-    json_object *value = NULL;
-    if (!json_object_object_get_ex(root, key, &value) || !json_object_is_type(value, json_type_string)) return -1;
-    const char *text = json_object_get_string(value);
-    if (!text || (validator && !validator(text, maximum)) || snprintf(out, size, "%s", text) >= (int)size) return -1;
-    return 0;
-}
-
 static const char *config_path(void) {
     const char *override = getenv("SYNAPSE_SURFACE_PROVIDER");
     return override && *override ? override : SURFACE_DATADIR "/provider.json";
+}
+
+static int json_string(json_object *root, const char *key, char *out, size_t size, size_t maximum) {
+    json_object *value = NULL;
+    if (!json_object_object_get_ex(root, key, &value) || !json_object_is_type(value, json_type_string)) return -1;
+    const char *text = json_object_get_string(value);
+    return safe_token(text, maximum) && snprintf(out, size, "%s", text) < (int)size ? 0 : -1;
 }
 
 static int load_provider(provider *out, char *error, size_t error_size) {
@@ -93,7 +115,7 @@ static int load_provider(provider *out, char *error, size_t error_size) {
     json_object *root = json_tokener_parse_ex(tokener, text, (int)size);
     enum json_tokener_error parse_error = json_tokener_get_error(tokener);
     size_t parsed = (size_t)json_tokener_get_parse_end(tokener);
-    while (parsed < size && (text[parsed] == ' ' || text[parsed] == '\t' || text[parsed] == '\r' || text[parsed] == '\n')) parsed++;
+    while (parsed < size && strchr(" \t\r\n", text[parsed])) parsed++;
     free(text);
     json_tokener_free(tokener);
     if (!root || parse_error != json_tokener_success || parsed != size || !json_object_is_type(root, json_type_object)) {
@@ -101,14 +123,14 @@ static int load_provider(provider *out, char *error, size_t error_size) {
         snprintf(error, error_size, "invalid provider JSON");
         return -1;
     }
-    json_object *schema = NULL;
-    json_object *arguments = NULL;
+    json_object *schema = NULL, *kind = NULL, *arguments = NULL;
     int result = -1;
     if (!json_object_object_get_ex(root, "schema", &schema) || !json_object_is_type(schema, json_type_string) ||
         strcmp(json_object_get_string(schema), "synapse.surface.provider/v1") != 0 ||
-        copy_json_string(root, "id", out->id, sizeof(out->id), safe_token, ID_MAX_SIZE) < 0 ||
-        copy_json_string(root, "desktopId", out->desktop_id, sizeof(out->desktop_id), safe_token, ID_MAX_SIZE) < 0 ||
-        copy_json_string(root, "windowClass", out->window_class, sizeof(out->window_class), safe_token, CLASS_MAX_SIZE) < 0 ||
+        !json_object_object_get_ex(root, "kind", &kind) || !json_object_is_type(kind, json_type_string) ||
+        strcmp(json_object_get_string(kind), "terminal") != 0 ||
+        json_string(root, "id", out->id, sizeof(out->id), ID_MAX_SIZE) < 0 ||
+        json_string(root, "desktopId", out->desktop_id, sizeof(out->desktop_id), ID_MAX_SIZE) < 0 ||
         !json_object_object_get_ex(root, "argv", &arguments) || !json_object_is_type(arguments, json_type_array)) goto done;
     size_t count = json_object_array_length(arguments);
     if (count == 0 || count > ARG_MAX_COUNT) goto done;
@@ -130,18 +152,17 @@ done:
     return result;
 }
 
-static int runtime_paths(char *root, size_t root_size, char *state, size_t state_size, char *lock, size_t lock_size) {
+static int runtime_paths(char *root, size_t root_size, char *state, size_t state_size,
+                         char *lock, size_t lock_size, char *socket_path, size_t socket_size) {
     const char *override = getenv("SYNAPSE_SURFACE_RUNTIME_DIR");
     const char *runtime = getenv("XDG_RUNTIME_DIR");
     if (override && *override) {
         if (override[0] != '/' || snprintf(root, root_size, "%s", override) >= (int)root_size) return -1;
-    } else {
-        if (!runtime || runtime[0] != '/' || snprintf(root, root_size, "%s/synapse-surface", runtime) >= (int)root_size) return -1;
-    }
+    } else if (!runtime || runtime[0] != '/' || snprintf(root, root_size, "%s/synapse-surface", runtime) >= (int)root_size) return -1;
     if (synapse_mkdir_p(root, 0700) < 0 || chmod(root, 0700) < 0) return -1;
-    if (snprintf(state, state_size, "%s/state", root) >= (int)state_size ||
-        snprintf(lock, lock_size, "%s/lock", root) >= (int)lock_size) return -1;
-    return 0;
+    return snprintf(state, state_size, "%s/state", root) < (int)state_size &&
+           snprintf(lock, lock_size, "%s/lock", root) < (int)lock_size &&
+           snprintf(socket_path, socket_size, "%s/control.sock", root) < (int)socket_size ? 0 : -1;
 }
 
 static void read_state(const char *path, char out[8]) {
@@ -150,8 +171,7 @@ static void read_state(const char *path, char out[8]) {
     char *text = synapse_read_file(path, 32, &size);
     if (!text) return;
     while (size && (text[size - 1] == '\n' || text[size - 1] == '\r')) text[--size] = '\0';
-    if (strcmp(text, "hidden") == 0 || strcmp(text, "half") == 0 || strcmp(text, "full") == 0)
-        snprintf(out, 8, "%s", text);
+    if (strcmp(text, "hidden") == 0 || strcmp(text, "half") == 0 || strcmp(text, "full") == 0) snprintf(out, 8, "%s", text);
     free(text);
 }
 
@@ -161,31 +181,13 @@ static int write_state(const char *path, const char *state) {
     return length > 0 ? synapse_atomic_write(path, text, (size_t)length, 0600) : -1;
 }
 
-static int find_executable(const char *name, char *out, size_t size) {
-    if (strchr(name, '/')) {
-        return access(name, X_OK) == 0 && snprintf(out, size, "%s", name) < (int)size ? 0 : -1;
-    }
-    const char *path = getenv("PATH");
-    if (!path) return -1;
-    char *copy = strdup(path);
-    if (!copy) return -1;
-    int result = -1;
-    char *save = NULL;
-    for (char *part = strtok_r(copy, ":", &save); part; part = strtok_r(NULL, ":", &save)) {
-        if (snprintf(out, size, "%s/%s", part, name) < (int)size && access(out, X_OK) == 0) { result = 0; break; }
-    }
-    free(copy);
-    return result;
-}
-
-static int run_wait(char *const argv[]) {
+static int run_quiet(char *const argv[]) {
     pid_t child = fork();
     if (child < 0) return -1;
     if (child == 0) {
         int nullfd = open("/dev/null", O_RDWR | O_CLOEXEC);
         if (nullfd >= 0) {
-            dup2(nullfd, STDOUT_FILENO);
-            dup2(nullfd, STDERR_FILENO);
+            dup2(nullfd, STDOUT_FILENO); dup2(nullfd, STDERR_FILENO);
             if (nullfd > STDERR_FILENO) close(nullfd);
         }
         execv(argv[0], argv);
@@ -196,123 +198,46 @@ static int run_wait(char *const argv[]) {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
 }
 
-static int hyprctl_dispatch(const char *dispatcher, const char *argument) {
-    const char *setting = getenv("SYNAPSE_SURFACE_HYPRCTL");
-    char executable[SYNAPSE_PATH_MAX];
-    if (setting && strcmp(setting, "none") == 0) return -1;
-    if (find_executable(setting && *setting ? setting : "hyprctl", executable, sizeof(executable)) < 0) return -1;
-    char *argv[] = {executable, "dispatch", (char *)dispatcher, (char *)argument, NULL};
-    return run_wait(argv);
-}
-
-static char *capture_hyprctl_json(const char *object) {
-    const char *setting = getenv("SYNAPSE_SURFACE_HYPRCTL");
-    char executable[SYNAPSE_PATH_MAX];
-    if (setting && strcmp(setting, "none") == 0) return NULL;
-    if (find_executable(setting && *setting ? setting : "hyprctl", executable, sizeof(executable)) < 0) return NULL;
-    int pipefd[2];
-    if (pipe2(pipefd, O_CLOEXEC) < 0) return NULL;
-    pid_t child = fork();
-    if (child < 0) { close(pipefd[0]); close(pipefd[1]); return NULL; }
-    if (child == 0) {
-        dup2(pipefd[1], STDOUT_FILENO);
-        int nullfd = open("/dev/null", O_WRONLY | O_CLOEXEC);
-        if (nullfd >= 0) dup2(nullfd, STDERR_FILENO);
-        close(pipefd[0]); close(pipefd[1]);
-        char *argv[] = {executable, (char *)object, "-j", NULL};
-        execv(executable, argv);
-        _exit(127);
-    }
-    close(pipefd[1]);
-    char *buffer = malloc(OUTPUT_LIMIT + 1);
-    if (!buffer) { close(pipefd[0]); kill(child, SIGKILL); waitpid(child, NULL, 0); return NULL; }
-    size_t used = 0;
-    while (used < OUTPUT_LIMIT) {
-        ssize_t got = read(pipefd[0], buffer + used, OUTPUT_LIMIT - used);
-        if (got < 0 && errno == EINTR) continue;
-        if (got <= 0) break;
-        used += (size_t)got;
-    }
-    char extra;
-    bool overflow = used == OUTPUT_LIMIT && read(pipefd[0], &extra, 1) > 0;
-    close(pipefd[0]);
-    int status = 0;
-    while (waitpid(child, &status, 0) < 0) if (errno != EINTR) break;
-    if (overflow || !WIFEXITED(status) || WEXITSTATUS(status) != 0) { free(buffer); return NULL; }
-    buffer[used] = '\0';
-    return buffer;
-}
-
-static bool provider_window(const provider *current, char *workspace, size_t workspace_size,
-                            bool *floating, int *monitor) {
-    char *text = capture_hyprctl_json("clients");
-    if (!text) return false;
-    json_object *root = json_tokener_parse(text);
-    free(text);
-    if (!root || !json_object_is_type(root, json_type_array)) { if (root) json_object_put(root); return false; }
-    bool found = false;
-    size_t count = json_object_array_length(root);
-    for (size_t i = 0; i < count && !found; i++) {
-        json_object *window = json_object_array_get_idx(root, i);
-        json_object *class_value = NULL;
-        if (!window || !json_object_object_get_ex(window, "class", &class_value) ||
-            !json_object_is_type(class_value, json_type_string) ||
-            strcmp(json_object_get_string(class_value), current->window_class) != 0) continue;
-        found = true;
-        if (floating) {
-            json_object *value = NULL;
-            *floating = json_object_object_get_ex(window, "floating", &value) && json_object_get_boolean(value);
-        }
-        if (monitor) {
-            json_object *value = NULL;
-            *monitor = json_object_object_get_ex(window, "monitor", &value) ? json_object_get_int(value) : -1;
-        }
-        if (workspace && workspace_size) {
-            json_object *workspace_object = NULL;
-            json_object *name = NULL;
-            if (json_object_object_get_ex(window, "workspace", &workspace_object) &&
-                json_object_is_type(workspace_object, json_type_object) &&
-                json_object_object_get_ex(workspace_object, "name", &name) && json_object_is_type(name, json_type_string))
-                snprintf(workspace, workspace_size, "%s", json_object_get_string(name));
-        }
-    }
-    json_object_put(root);
-    return found;
-}
-
-static int monitor_geometry(int monitor_id, int *x, int *y, int *width, int *height) {
-    char *text = capture_hyprctl_json("monitors");
-    if (!text) return -1;
-    json_object *root = json_tokener_parse(text);
-    free(text);
-    if (!root || !json_object_is_type(root, json_type_array)) { if (root) json_object_put(root); return -1; }
+static int find_executable(const char *name, char *out, size_t size) {
+    const char *path = getenv("PATH");
+    if (!path) return -1;
+    char *copy = strdup(path);
+    if (!copy) return -1;
     int result = -1;
-    size_t count = json_object_array_length(root);
-    for (size_t i = 0; i < count; i++) {
-        json_object *item = json_object_array_get_idx(root, i);
-        json_object *id = NULL, *jx = NULL, *jy = NULL, *jw = NULL, *jh = NULL, *scale = NULL, *transform = NULL;
-        if (!item || !json_object_object_get_ex(item, "id", &id) || json_object_get_int(id) != monitor_id ||
-            !json_object_object_get_ex(item, "x", &jx) || !json_object_object_get_ex(item, "y", &jy) ||
-            !json_object_object_get_ex(item, "width", &jw) || !json_object_object_get_ex(item, "height", &jh) ||
-            !json_object_object_get_ex(item, "scale", &scale)) continue;
-        double divisor = json_object_get_double(scale);
-        if (divisor <= 0.0) continue;
-        int raw_width = json_object_get_int(jw);
-        int raw_height = json_object_get_int(jh);
-        int transform_value = json_object_object_get_ex(item, "transform", &transform) ? json_object_get_int(transform) : 0;
-        if (transform_value % 2) { int temporary = raw_width; raw_width = raw_height; raw_height = temporary; }
-        *x = json_object_get_int(jx);
-        *y = json_object_get_int(jy);
-        *width = (int)(raw_width / divisor + 0.5);
-        *height = (int)(raw_height / divisor + 0.5);
-        result = *width > 0 && *height > 1 ? 0 : -1;
-        break;
-    }
-    json_object_put(root);
+    char *save = NULL;
+    for (char *part = strtok_r(copy, ":", &save); part; part = strtok_r(NULL, ":", &save))
+        if (snprintf(out, size, "%s/%s", part, name) < (int)size && access(out, X_OK) == 0) { result = 0; break; }
+    free(copy);
     return result;
 }
 
-static int launch_provider(const provider *current) {
+static bool overview(void) {
+    char executable[SYNAPSE_PATH_MAX];
+    if (find_executable("synapse-workspaces", executable, sizeof(executable)) < 0) return false;
+    char *argv[] = {executable, "overview", "show", NULL};
+    return run_quiet(argv) == 0;
+}
+
+static int connect_control(const char *path) {
+    if (strlen(path) >= sizeof(((struct sockaddr_un *)0)->sun_path)) return -1;
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+    memcpy(address.sun_path, path, strlen(path) + 1);
+    if (connect(fd, (struct sockaddr *)&address, sizeof(address)) < 0) { close(fd); return -1; }
+    return fd;
+}
+
+static int launch_host(void) {
+    const char *override = getenv("SYNAPSE_SURFACE_SELF");
+    char executable[SYNAPSE_PATH_MAX];
+    if (override && *override) {
+        if (override[0] != '/' || snprintf(executable, sizeof(executable), "%s", override) >= (int)sizeof(executable)) return -1;
+    } else {
+        ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
+        if (length <= 0 || (size_t)length >= sizeof(executable)) return -1;
+        executable[length] = '\0';
+    }
     pid_t child = fork();
     if (child < 0) return -1;
     if (child == 0) {
@@ -322,75 +247,42 @@ static int launch_provider(const provider *current) {
             dup2(nullfd, STDIN_FILENO); dup2(nullfd, STDOUT_FILENO); dup2(nullfd, STDERR_FILENO);
             if (nullfd > STDERR_FILENO) close(nullfd);
         }
-        execv(current->argv[0], current->argv);
+        char *argv[] = {executable, "_host", NULL};
+        execv(executable, argv);
         _exit(127);
     }
     return 0;
 }
 
-static void selector_for(const provider *current, char *out, size_t size) {
-    char escaped[CLASS_MAX_SIZE * 2 + 1];
-    size_t used = 0;
-    for (const char *p = current->window_class; *p && used + 2 < sizeof(escaped); p++) {
-        if (*p == '.') escaped[used++] = '\\';
-        escaped[used++] = *p;
+static int send_host(const char *socket_path, const char *command) {
+    const char *fake = getenv("SYNAPSE_SURFACE_FAKE_CONTROL");
+    if (fake && *fake) {
+        if (fake[0] != '/') return -1;
+        char *argv[] = {(char *)fake, (char *)command, NULL};
+        return run_quiet(argv);
     }
-    escaped[used] = '\0';
-    snprintf(out, size, "class:^(%s)$", escaped);
-}
-
-static int ensure_provider(const provider *current) {
-    char workspace[128] = "";
-    if (!provider_window(current, workspace, sizeof(workspace), NULL, NULL)) {
-        if (launch_provider(current) < 0) return -1;
-        for (int i = 0; i < 60; i++) {
-            usleep(50000);
-            if (provider_window(current, workspace, sizeof(workspace), NULL, NULL)) break;
-        }
-        if (!provider_window(current, workspace, sizeof(workspace), NULL, NULL)) return -1;
+    int fd = connect_control(socket_path);
+    if (fd < 0) {
+        if (launch_host() < 0) return -1;
+        for (int i = 0; i < 80 && fd < 0; i++) { usleep(25000); fd = connect_control(socket_path); }
     }
-    if (strcmp(workspace, "special:synapse-drawer") != 0) {
-        char selector[CLASS_MAX_SIZE * 2 + 32];
-        char argument[sizeof(selector) + 64];
-        selector_for(current, selector, sizeof(selector));
-        if (snprintf(argument, sizeof(argument), "special:synapse-drawer,%s", selector) >= (int)sizeof(argument) ||
-            hyprctl_dispatch("movetoworkspacesilent", argument) < 0) return -1;
-    }
-    return 0;
+    if (fd < 0) return -1;
+    char line[32];
+    int length = snprintf(line, sizeof(line), "%s\n", command);
+    ssize_t sent = length > 0 ? send(fd, line, (size_t)length, MSG_NOSIGNAL) : -1;
+    close(fd);
+    return sent == length ? 0 : -1;
 }
 
-static int apply_half_geometry(const provider *current, const char *selector) {
-    bool floating = false;
-    int monitor = -1;
-    if (!provider_window(current, NULL, 0, &floating, &monitor)) return -1;
-    if (hyprctl_dispatch("focuswindow", selector) < 0) return -1;
-    if (!floating && hyprctl_dispatch("togglefloating", selector) < 0) return -1;
-    int x = 0, y = 0, width = 0, height = 0;
-    if (monitor_geometry(monitor, &x, &y, &width, &height) < 0) return -1;
-    char size[96];
-    char position[96];
-    if (snprintf(size, sizeof(size), "exact %d %d", width, height / 2) >= (int)sizeof(size) ||
-        snprintf(position, sizeof(position), "exact %d %d", x, y) >= (int)sizeof(position)) return -1;
-    return hyprctl_dispatch("resizeactive", size) == 0 && hyprctl_dispatch("moveactive", position) == 0 ? 0 : -1;
-}
-
-static bool overview(void) {
-    char executable[SYNAPSE_PATH_MAX];
-    if (find_executable("synapse-workspaces", executable, sizeof(executable)) < 0) return false;
-    char *argv[] = {executable, "overview", "show", NULL};
-    return run_wait(argv) == 0;
-}
-
-static void print_status(output_format format, const provider *current, const char *state, const char *action, bool overview_available) {
+static void print_status(output_format format, const provider *current, const char *state,
+                         const char *action, bool overview_available) {
     if (format == FORMAT_JSON) {
         fputs("{\"schema\":\"synapse.surface/v1\",\"provider\":", stdout); synapse_json_string(stdout, current->id);
         fputs(",\"desktopId\":", stdout); synapse_json_string(stdout, current->desktop_id);
         fputs(",\"state\":", stdout); synapse_json_string(stdout, state);
         fputs(",\"action\":", stdout); synapse_json_string(stdout, action ? action : "status");
         printf(",\"overviewAvailable\":%s}\n", overview_available ? "true" : "false");
-    } else {
-        printf("Synapse surface: provider=%s state=%s action=%s\n", current->id, state, action ? action : "status");
-    }
+    } else printf("Synapse surface: provider=%s state=%s action=%s\n", current->id, state, action ? action : "status");
 }
 
 static int swipe(const char *direction, output_format format) {
@@ -398,50 +290,187 @@ static int swipe(const char *direction, output_format format) {
     provider current;
     char error[192];
     if (load_provider(&current, error, sizeof(error)) < 0) { fprintf(stderr, "synapse-surface: %s\n", error); return 3; }
-    char root[SYNAPSE_PATH_MAX], state_path[SYNAPSE_PATH_MAX], lock_path[SYNAPSE_PATH_MAX];
-    if (runtime_paths(root, sizeof(root), state_path, sizeof(state_path), lock_path, sizeof(lock_path)) < 0) return 3;
+    char root[SYNAPSE_PATH_MAX], state_path[SYNAPSE_PATH_MAX], lock_path[SYNAPSE_PATH_MAX], socket_path[SYNAPSE_PATH_MAX];
+    if (runtime_paths(root, sizeof(root), state_path, sizeof(state_path), lock_path, sizeof(lock_path), socket_path, sizeof(socket_path)) < 0) return 3;
     int lockfd = open(lock_path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (lockfd < 0 || flock(lockfd, LOCK_EX) < 0) { if (lockfd >= 0) close(lockfd); return 3; }
     char state[8];
     read_state(state_path, state);
-    if (strcmp(state, "hidden") != 0 && !provider_window(&current, NULL, 0, NULL, NULL)) snprintf(state, sizeof(state), "hidden");
     const char *action = "none";
+    const char *command = NULL;
     bool overview_available = false;
-    int result = 0;
-    char selector[CLASS_MAX_SIZE * 2 + 32];
-    selector_for(&current, selector, sizeof(selector));
     if (strcmp(direction, "down") == 0 && strcmp(state, "hidden") == 0) {
-        if (ensure_provider(&current) < 0 || hyprctl_dispatch("togglespecialworkspace", "synapse-drawer") < 0 ||
-            apply_half_geometry(&current, selector) < 0) result = 4;
-        else { snprintf(state, sizeof(state), "half"); action = "show-half"; }
+        command = "SHOW_HALF"; action = "show-half"; snprintf(state, sizeof(state), "half");
     } else if (strcmp(direction, "down") == 0 && strcmp(state, "half") == 0) {
-        (void)hyprctl_dispatch("focuswindow", selector);
-        if (hyprctl_dispatch("fullscreen", "1") < 0) result = 4;
-        else { snprintf(state, sizeof(state), "full"); action = "expand-full"; }
+        command = "SHOW_FULL"; action = "expand-full"; snprintf(state, sizeof(state), "full");
     } else if (strcmp(direction, "up") == 0 && strcmp(state, "hidden") != 0) {
-        (void)hyprctl_dispatch("focuswindow", selector);
-        if (strcmp(state, "full") == 0) (void)hyprctl_dispatch("fullscreen", "0");
-        if (hyprctl_dispatch("togglespecialworkspace", "synapse-drawer") < 0) result = 4;
-        else { snprintf(state, sizeof(state), "hidden"); action = "hide"; }
+        command = "HIDE"; action = "hide"; snprintf(state, sizeof(state), "hidden");
     } else if (strcmp(direction, "up") == 0) {
-        overview_available = overview();
-        action = overview_available ? "overview" : "overview-unavailable";
+        overview_available = overview(); action = overview_available ? "overview" : "overview-unavailable";
     }
+    int result = command && send_host(socket_path, command) < 0 ? 4 : 0;
     if (result == 0 && write_state(state_path, state) < 0) result = 3;
     print_status(format, &current, state, action, overview_available);
     flock(lockfd, LOCK_UN); close(lockfd);
     return result;
 }
 
+static int listener_socket(const char *path) {
+    if (strlen(path) >= sizeof(((struct sockaddr_un *)0)->sun_path)) return -1;
+    unlink(path);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) return -1;
+    struct sockaddr_un address = {.sun_family = AF_UNIX};
+    memcpy(address.sun_path, path, strlen(path) + 1);
+    if (bind(fd, (struct sockaddr *)&address, sizeof(address)) < 0 || chmod(path, 0600) < 0 || listen(fd, 8) < 0) {
+        close(fd); unlink(path); return -1;
+    }
+    return fd;
+}
+
+static int monitor_height(GtkWidget *window) {
+    GdkDisplay *display = gtk_widget_get_display(window);
+    GdkWindow *gdk_window = gtk_widget_get_window(window);
+    GdkMonitor *monitor = gdk_window ? gdk_display_get_monitor_at_window(display, gdk_window) : gdk_display_get_primary_monitor(display);
+    GdkRectangle geometry = {0};
+    if (monitor) gdk_monitor_get_geometry(monitor, &geometry);
+    return geometry.height > 1 ? geometry.height : 960;
+}
+
+static void set_height(host_state *host, int height) {
+    if (height < 1) height = 1;
+    host->current_height = height;
+    gtk_widget_set_size_request(GTK_WIDGET(host->terminal), -1, height);
+    gtk_window_resize(GTK_WINDOW(host->window), 1, 1);
+}
+
+static gboolean animation_frame(gpointer data) {
+    host_state *host = data;
+    int64_t elapsed = g_get_monotonic_time() / 1000 - host->animation_start;
+    double progress = elapsed >= ANIMATION_MS ? 1.0 : (double)elapsed / ANIMATION_MS;
+    double eased = 1.0 - (1.0 - progress) * (1.0 - progress) * (1.0 - progress);
+    int height = host->start_height + (int)((host->target_height - host->start_height) * eased);
+    set_height(host, height);
+    if (progress < 1.0) return G_SOURCE_CONTINUE;
+    set_height(host, host->target_height);
+    host->animation_source = 0;
+    if (host->hiding) {
+        gtk_layer_set_keyboard_mode(GTK_WINDOW(host->window), GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+        gtk_widget_hide(host->window);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static void animate(host_state *host, int target, bool hiding) {
+    if (host->animation_source) { g_source_remove(host->animation_source); host->animation_source = 0; }
+    host->start_height = host->current_height > 0 ? host->current_height : 1;
+    host->target_height = target;
+    host->hiding = hiding;
+    host->animation_start = g_get_monotonic_time() / 1000;
+    if (!hiding) {
+        gtk_widget_show_all(host->window);
+        gtk_layer_set_keyboard_mode(GTK_WINDOW(host->window), GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE);
+        gtk_widget_grab_focus(GTK_WIDGET(host->terminal));
+    }
+    host->animation_source = g_timeout_add(FRAME_MS, animation_frame, host);
+}
+
+static void apply_host_command(host_state *host, const char *command) {
+    int height = monitor_height(host->window);
+    if (strcmp(command, "SHOW_HALF") == 0) animate(host, height / 2, false);
+    else if (strcmp(command, "SHOW_FULL") == 0) animate(host, height, false);
+    else if (strcmp(command, "HIDE") == 0) animate(host, 1, true);
+}
+
+static gboolean listener_ready(GIOChannel *channel, GIOCondition condition, gpointer data) {
+    (void)channel;
+    host_state *host = data;
+    if (condition & (G_IO_HUP | G_IO_ERR | G_IO_NVAL)) return G_SOURCE_CONTINUE;
+    for (;;) {
+        int client = accept4(host->listener, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+        if (client < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
+        if (client < 0) break;
+        char command[32] = "";
+        ssize_t got = read(client, command, sizeof(command) - 1);
+        close(client);
+        if (got <= 0) continue;
+        command[got] = '\0';
+        char *newline = strchr(command, '\n');
+        if (newline) *newline = '\0';
+        apply_host_command(host, command);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void spawn_provider(host_state *host) {
+    const char *home = getenv("HOME");
+    vte_terminal_spawn_async(host->terminal, VTE_PTY_DEFAULT, home && *home ? home : NULL,
+                             host->current.argv, NULL, G_SPAWN_DEFAULT,
+                             NULL, NULL, NULL, -1, NULL, NULL, NULL);
+}
+
+static gboolean respawn_provider(gpointer data) {
+    spawn_provider(data);
+    return G_SOURCE_REMOVE;
+}
+
+static void provider_exited(VteTerminal *terminal, gint status, gpointer data) {
+    (void)terminal; (void)status;
+    host_state *host = data;
+    if (host->provider_restarts++ < 5) g_timeout_add(250, respawn_provider, host);
+}
+
+static int host_main(void) {
+    host_state host = {.listener = -1, .current_height = 1};
+    char error[192];
+    if (load_provider(&host.current, error, sizeof(error)) < 0) return 3;
+    char root[SYNAPSE_PATH_MAX], state_path[SYNAPSE_PATH_MAX], lock_path[SYNAPSE_PATH_MAX], socket_path[SYNAPSE_PATH_MAX];
+    if (runtime_paths(root, sizeof(root), state_path, sizeof(state_path), lock_path, sizeof(lock_path), socket_path, sizeof(socket_path)) < 0) return 3;
+    host.listener = listener_socket(socket_path);
+    if (host.listener < 0) return 3;
+    int argc = 1;
+    char name[] = "synapse-surface";
+    char *argv[] = {name, NULL};
+    char **arguments = argv;
+    if (!gtk_init_check(&argc, &arguments)) { close(host.listener); unlink(socket_path); return 3; }
+    host.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_decorated(GTK_WINDOW(host.window), FALSE);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(host.window), TRUE);
+    gtk_window_set_keep_above(GTK_WINDOW(host.window), TRUE);
+    gtk_layer_init_for_window(GTK_WINDOW(host.window));
+    gtk_layer_set_namespace(GTK_WINDOW(host.window), "synapse-surface");
+    gtk_layer_set_layer(GTK_WINDOW(host.window), GTK_LAYER_SHELL_LAYER_OVERLAY);
+    gtk_layer_set_anchor(GTK_WINDOW(host.window), GTK_LAYER_SHELL_EDGE_TOP, TRUE);
+    gtk_layer_set_anchor(GTK_WINDOW(host.window), GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
+    gtk_layer_set_anchor(GTK_WINDOW(host.window), GTK_LAYER_SHELL_EDGE_RIGHT, TRUE);
+    gtk_layer_set_exclusive_zone(GTK_WINDOW(host.window), -1);
+    gtk_layer_set_keyboard_mode(GTK_WINDOW(host.window), GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+    host.terminal = VTE_TERMINAL(vte_terminal_new());
+    vte_terminal_set_scrollback_lines(host.terminal, 10000);
+    vte_terminal_set_mouse_autohide(host.terminal, TRUE);
+    gtk_container_add(GTK_CONTAINER(host.window), GTK_WIDGET(host.terminal));
+    set_height(&host, 1);
+    g_signal_connect(host.terminal, "child-exited", G_CALLBACK(provider_exited), &host);
+    spawn_provider(&host);
+    GIOChannel *channel = g_io_channel_unix_new(host.listener);
+    g_io_add_watch(channel, G_IO_IN | G_IO_HUP | G_IO_ERR | G_IO_NVAL, listener_ready, &host);
+    gtk_main();
+    g_io_channel_unref(channel);
+    close(host.listener);
+    unlink(socket_path);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "_host") == 0) return host_main();
     if (argc == 2 && strcmp(argv[1], "--version") == 0) { printf("synapse-surface %s\n", SURFACE_VERSION); return 0; }
     output_format format;
     if (argc >= 2 && strcmp(argv[1], "status") == 0) {
         if (parse_format(argc, argv, 2, &format) < 0) goto invalid;
         provider current; char error[192];
         if (load_provider(&current, error, sizeof(error)) < 0) { fprintf(stderr, "synapse-surface: %s\n", error); return 3; }
-        char root[SYNAPSE_PATH_MAX], state_path[SYNAPSE_PATH_MAX], lock_path[SYNAPSE_PATH_MAX], state[8];
-        if (runtime_paths(root, sizeof(root), state_path, sizeof(state_path), lock_path, sizeof(lock_path)) < 0) return 3;
+        char root[SYNAPSE_PATH_MAX], state_path[SYNAPSE_PATH_MAX], lock_path[SYNAPSE_PATH_MAX], socket_path[SYNAPSE_PATH_MAX], state[8];
+        if (runtime_paths(root, sizeof(root), state_path, sizeof(state_path), lock_path, sizeof(lock_path), socket_path, sizeof(socket_path)) < 0) return 3;
         read_state(state_path, state); print_status(format, &current, state, NULL, false); return 0;
     }
     if (argc >= 3 && strcmp(argv[1], "swipe") == 0) {

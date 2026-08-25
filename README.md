@@ -1,17 +1,18 @@
 # Synapse Surface
 
-Synapse Surface is the generic C17 broker for a replaceable desktop drawer. It
-owns four-finger swipe semantics, the `special:synapse-drawer` container and
-overview delegation. It does not implement or depend on coding-harness logic.
+Synapse Surface is the generic C17 broker and layer-shell host for a replaceable
+desktop drawer. It owns four-finger swipe semantics, exact output anchoring,
+reveal animation and overview delegation. It does not implement or depend on
+coding-harness logic.
 
-The Alpha 1 provider configuration points to `org.synapse.Harness.Manager`, but
-that is declarative data. A future provider can replace Harness without changing
-touchpad bindings or the broker binary.
+The current declarative provider is a terminal argv. The overlay host runs it in
+VTE; a future terminal or WebKit provider can replace Harness without changing
+touchpad bindings or drawer geometry.
 
 ## Semantics
 
 ```text
-hidden + down -> launch/show provider at half height
+hidden + down -> reveal provider downward from the top at half height
 half   + down -> fullscreen provider
 half/full + up -> hide provider without terminating it
 hidden + up -> delegate to synapse-workspaces overview show
@@ -39,12 +40,12 @@ provider value is shell-evaluated.
 make CORE_ROOT=/path/to/staged-libsynapse-core clean all test
 ```
 
-Dependencies: `libsynapse-core` and `json-c`. The release build targets the
-official x86-64 baseline.
+Dependencies: `libsynapse-core`, `json-c`, GTK3, VTE3 and
+`gtk-layer-shell`. The release build targets the official x86-64 baseline.
 
 `data/60-synapse-surface.conf` is the current Hyprland 0.56 compatibility
 integration. It binds four-finger vertical gestures to this generic broker—not
-to Harness. The C broker moves the configured provider to its special workspace
-and applies top-aligned 50% geometry through bounded direct Hyprland dispatches,
-avoiding deprecated provider-specific window rules. Provider replacement changes
-only provider data, not input bindings.
+to Harness. The C host uses the overlay layer above the shell bar, anchors to the
+exact left/right/top output edges, and animates height over 240 ms independently
+of global Hyprland animations. Provider replacement changes only provider data,
+not input bindings.

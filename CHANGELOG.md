@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0-alpha.4
+
+- Replace special-workspace window geometry with an exact overlay layer-shell
+  host that covers the shell bar without side overflow.
+- Animate show, expand and hide over 240 ms even when Hyprland animations are
+  globally disabled.
+- Host the replaceable terminal provider in VTE and retain it while hidden.
+
 ## 0.1.0-alpha.3
 
 - Keep Hyprland dispatcher acknowledgements out of text and JSON contracts.
