@@ -28,7 +28,7 @@
 #include <vte/vte.h>
 #pragma GCC diagnostic pop
 
-#define SURFACE_VERSION "0.1.0-alpha.4"
+#define SURFACE_VERSION "0.1.0-alpha.5"
 #define CONFIG_LIMIT (64U * 1024U)
 #define ARG_MAX_COUNT 8
 #define ARG_MAX_SIZE 512
@@ -211,10 +211,11 @@ static int find_executable(const char *name, char *out, size_t size) {
     return result;
 }
 
-static bool overview(void) {
+static bool overview_action(const char *action) {
     char executable[SYNAPSE_PATH_MAX];
-    if (find_executable("synapse-workspaces", executable, sizeof(executable)) < 0) return false;
-    char *argv[] = {executable, "overview", "show", NULL};
+    if (!action || find_executable("synapse-workspaces", executable, sizeof(executable)) < 0)
+        return false;
+    char *argv[] = {executable, "overview", (char *)action, NULL};
     return run_quiet(argv) == 0;
 }
 
@@ -299,14 +300,18 @@ static int swipe(const char *direction, output_format format) {
     const char *action = "none";
     const char *command = NULL;
     bool overview_available = false;
-    if (strcmp(direction, "down") == 0 && strcmp(state, "hidden") == 0) {
+    if (strcmp(direction, "down") == 0 && strcmp(state, "hidden") == 0
+        && overview_action("dismiss")) {
+        overview_available = true; action = "overview-hide";
+    } else if (strcmp(direction, "down") == 0 && strcmp(state, "hidden") == 0) {
         command = "SHOW_HALF"; action = "show-half"; snprintf(state, sizeof(state), "half");
     } else if (strcmp(direction, "down") == 0 && strcmp(state, "half") == 0) {
         command = "SHOW_FULL"; action = "expand-full"; snprintf(state, sizeof(state), "full");
     } else if (strcmp(direction, "up") == 0 && strcmp(state, "hidden") != 0) {
         command = "HIDE"; action = "hide"; snprintf(state, sizeof(state), "hidden");
     } else if (strcmp(direction, "up") == 0) {
-        overview_available = overview(); action = overview_available ? "overview" : "overview-unavailable";
+        overview_available = overview_action("show");
+        action = overview_available ? "overview" : "overview-unavailable";
     }
     int result = command && send_host(socket_path, command) < 0 ? 4 : 0;
     if (result == 0 && write_state(state_path, state) < 0) result = 3;

@@ -14,7 +14,22 @@ cat >"$root/bin/control" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "${1-}" >>"$SURFACE_TEST_CALLS"
 SH
-chmod 755 "$root/bin/provider" "$root/bin/control"
+cat >"$root/bin/synapse-workspaces" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${1-} == overview ]]
+case ${2-} in
+  dismiss)
+    [[ -e $SURFACE_TEST_OVERVIEW_MARKER ]] || exit 1
+    rm -f "$SURFACE_TEST_OVERVIEW_MARKER"
+    ;;
+  show)
+    [[ ${SURFACE_TEST_OVERVIEW_SHOW-0} == 1 ]] || exit 3
+    ;;
+  *) exit 2 ;;
+esac
+SH
+chmod 755 "$root/bin/provider" "$root/bin/control" "$root/bin/synapse-workspaces"
 cat >"$root/provider.json" <<JSON
 {"schema":"synapse.surface.provider/v1","kind":"terminal","id":"test-provider","desktopId":"test.Provider","argv":["$root/bin/provider"]}
 JSON
@@ -26,10 +41,11 @@ export SYNAPSE_SURFACE_RUNTIME_DIR="$root/runtime/surface"
 export SYNAPSE_SURFACE_PROVIDER="$root/provider.json"
 export SYNAPSE_SURFACE_FAKE_CONTROL="$root/bin/control"
 export SURFACE_TEST_CALLS="$root/calls"
+export SURFACE_TEST_OVERVIEW_MARKER="$root/overview-open"
 
 expect_fail() { if "$@" >/dev/null 2>&1; then echo "expected failure: $*" >&2; exit 1; fi; }
 
-"$binary" --version | grep -Fqx 'synapse-surface 0.1.0-alpha.4'
+"$binary" --version | grep -Fqx 'synapse-surface 0.1.0-alpha.5'
 "$binary" status --format json | python -c 'import json,sys;j=json.load(sys.stdin);assert j["schema"]=="synapse.surface/v1" and j["provider"]=="test-provider" and j["state"]=="hidden"'
 first=$("$binary" swipe down --format json)
 printf '%s' "$first" | python -c 'import json,sys;j=json.load(sys.stdin);assert j["state"]=="half" and j["action"]=="show-half"'
@@ -42,6 +58,14 @@ printf '%s' "$third" | python -c 'import json,sys;j=json.load(sys.stdin);assert 
 grep -Fqx HIDE "$SURFACE_TEST_CALLS"
 fourth=$("$binary" swipe up --format json)
 printf '%s' "$fourth" | python -c 'import json,sys;j=json.load(sys.stdin);assert j["state"]=="hidden" and j["action"]=="overview-unavailable" and j["overviewAvailable"] is False'
+control_count=$(wc -l <"$SURFACE_TEST_CALLS")
+: >"$SURFACE_TEST_OVERVIEW_MARKER"
+dismissed=$("$binary" swipe down --format json)
+printf '%s' "$dismissed" | python -c 'import json,sys;j=json.load(sys.stdin);assert j["state"]=="hidden" and j["action"]=="overview-hide" and j["overviewAvailable"] is True'
+[[ ! -e $SURFACE_TEST_OVERVIEW_MARKER ]]
+[[ $(wc -l <"$SURFACE_TEST_CALLS") == "$control_count" ]]
+SURFACE_TEST_OVERVIEW_SHOW=1 "$binary" swipe up --format json \
+  | python -c 'import json,sys;j=json.load(sys.stdin);assert j["action"]=="overview" and j["overviewAvailable"] is True'
 [[ $(stat -c %a "$SYNAPSE_SURFACE_RUNTIME_DIR") == 700 ]]
 [[ $(stat -c %a "$SYNAPSE_SURFACE_RUNTIME_DIR/state") == 600 ]]
 expect_fail "$binary" swipe left

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.5
+
+- Dismiss an open workspace overview before handling hidden/down as a drawer
+  reveal, preventing one close gesture from opening the Pi provider.
+- Keep overview detection delegated through the `synapse-workspaces` broker.
+
 ## 0.1.0-alpha.4
 
 - Replace special-workspace window geometry with an exact overlay layer-shell

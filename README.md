@@ -12,6 +12,7 @@ touchpad bindings or drawer geometry.
 ## Semantics
 
 ```text
+overview open + down -> close overview and remain hidden
 hidden + down -> reveal provider downward from the top at half height
 half   + down -> fullscreen provider
 half/full + up -> hide provider without terminating it
