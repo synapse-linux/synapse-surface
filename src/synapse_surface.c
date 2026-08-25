@@ -17,7 +17,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define SURFACE_VERSION "0.1.0-alpha.1"
+#define SURFACE_VERSION "0.1.0-alpha.2"
 #define CONFIG_LIMIT (64U * 1024U)
 #define OUTPUT_LIMIT (1024U * 1024U)
 #define ARG_MAX_COUNT 8
@@ -196,7 +196,7 @@ static int hyprctl_dispatch(const char *dispatcher, const char *argument) {
     return run_wait(argv);
 }
 
-static char *capture_clients(void) {
+static char *capture_hyprctl_json(const char *object) {
     const char *setting = getenv("SYNAPSE_SURFACE_HYPRCTL");
     char executable[SYNAPSE_PATH_MAX];
     if (setting && strcmp(setting, "none") == 0) return NULL;
@@ -210,7 +210,7 @@ static char *capture_clients(void) {
         int nullfd = open("/dev/null", O_WRONLY | O_CLOEXEC);
         if (nullfd >= 0) dup2(nullfd, STDERR_FILENO);
         close(pipefd[0]); close(pipefd[1]);
-        char *argv[] = {executable, "clients", "-j", NULL};
+        char *argv[] = {executable, (char *)object, "-j", NULL};
         execv(executable, argv);
         _exit(127);
     }
@@ -234,8 +234,9 @@ static char *capture_clients(void) {
     return buffer;
 }
 
-static bool provider_window(const provider *current, char *workspace, size_t workspace_size) {
-    char *text = capture_clients();
+static bool provider_window(const provider *current, char *workspace, size_t workspace_size,
+                            bool *floating, int *monitor) {
+    char *text = capture_hyprctl_json("clients");
     if (!text) return false;
     json_object *root = json_tokener_parse(text);
     free(text);
@@ -249,6 +250,14 @@ static bool provider_window(const provider *current, char *workspace, size_t wor
             !json_object_is_type(class_value, json_type_string) ||
             strcmp(json_object_get_string(class_value), current->window_class) != 0) continue;
         found = true;
+        if (floating) {
+            json_object *value = NULL;
+            *floating = json_object_object_get_ex(window, "floating", &value) && json_object_get_boolean(value);
+        }
+        if (monitor) {
+            json_object *value = NULL;
+            *monitor = json_object_object_get_ex(window, "monitor", &value) ? json_object_get_int(value) : -1;
+        }
         if (workspace && workspace_size) {
             json_object *workspace_object = NULL;
             json_object *name = NULL;
@@ -260,6 +269,38 @@ static bool provider_window(const provider *current, char *workspace, size_t wor
     }
     json_object_put(root);
     return found;
+}
+
+static int monitor_geometry(int monitor_id, int *x, int *y, int *width, int *height) {
+    char *text = capture_hyprctl_json("monitors");
+    if (!text) return -1;
+    json_object *root = json_tokener_parse(text);
+    free(text);
+    if (!root || !json_object_is_type(root, json_type_array)) { if (root) json_object_put(root); return -1; }
+    int result = -1;
+    size_t count = json_object_array_length(root);
+    for (size_t i = 0; i < count; i++) {
+        json_object *item = json_object_array_get_idx(root, i);
+        json_object *id = NULL, *jx = NULL, *jy = NULL, *jw = NULL, *jh = NULL, *scale = NULL, *transform = NULL;
+        if (!item || !json_object_object_get_ex(item, "id", &id) || json_object_get_int(id) != monitor_id ||
+            !json_object_object_get_ex(item, "x", &jx) || !json_object_object_get_ex(item, "y", &jy) ||
+            !json_object_object_get_ex(item, "width", &jw) || !json_object_object_get_ex(item, "height", &jh) ||
+            !json_object_object_get_ex(item, "scale", &scale)) continue;
+        double divisor = json_object_get_double(scale);
+        if (divisor <= 0.0) continue;
+        int raw_width = json_object_get_int(jw);
+        int raw_height = json_object_get_int(jh);
+        int transform_value = json_object_object_get_ex(item, "transform", &transform) ? json_object_get_int(transform) : 0;
+        if (transform_value % 2) { int temporary = raw_width; raw_width = raw_height; raw_height = temporary; }
+        *x = json_object_get_int(jx);
+        *y = json_object_get_int(jy);
+        *width = (int)(raw_width / divisor + 0.5);
+        *height = (int)(raw_height / divisor + 0.5);
+        result = *width > 0 && *height > 1 ? 0 : -1;
+        break;
+    }
+    json_object_put(root);
+    return result;
 }
 
 static int launch_provider(const provider *current) {
@@ -291,13 +332,13 @@ static void selector_for(const provider *current, char *out, size_t size) {
 
 static int ensure_provider(const provider *current) {
     char workspace[128] = "";
-    if (!provider_window(current, workspace, sizeof(workspace))) {
+    if (!provider_window(current, workspace, sizeof(workspace), NULL, NULL)) {
         if (launch_provider(current) < 0) return -1;
         for (int i = 0; i < 60; i++) {
             usleep(50000);
-            if (provider_window(current, workspace, sizeof(workspace))) break;
+            if (provider_window(current, workspace, sizeof(workspace), NULL, NULL)) break;
         }
-        if (!provider_window(current, workspace, sizeof(workspace))) return -1;
+        if (!provider_window(current, workspace, sizeof(workspace), NULL, NULL)) return -1;
     }
     if (strcmp(workspace, "special:synapse-drawer") != 0) {
         char selector[CLASS_MAX_SIZE * 2 + 32];
@@ -307,6 +348,21 @@ static int ensure_provider(const provider *current) {
             hyprctl_dispatch("movetoworkspacesilent", argument) < 0) return -1;
     }
     return 0;
+}
+
+static int apply_half_geometry(const provider *current, const char *selector) {
+    bool floating = false;
+    int monitor = -1;
+    if (!provider_window(current, NULL, 0, &floating, &monitor)) return -1;
+    if (hyprctl_dispatch("focuswindow", selector) < 0) return -1;
+    if (!floating && hyprctl_dispatch("togglefloating", selector) < 0) return -1;
+    int x = 0, y = 0, width = 0, height = 0;
+    if (monitor_geometry(monitor, &x, &y, &width, &height) < 0) return -1;
+    char size[96];
+    char position[96];
+    if (snprintf(size, sizeof(size), "exact %d %d", width, height / 2) >= (int)sizeof(size) ||
+        snprintf(position, sizeof(position), "exact %d %d", x, y) >= (int)sizeof(position)) return -1;
+    return hyprctl_dispatch("resizeactive", size) == 0 && hyprctl_dispatch("moveactive", position) == 0 ? 0 : -1;
 }
 
 static bool overview(void) {
@@ -339,15 +395,16 @@ static int swipe(const char *direction, output_format format) {
     if (lockfd < 0 || flock(lockfd, LOCK_EX) < 0) { if (lockfd >= 0) close(lockfd); return 3; }
     char state[8];
     read_state(state_path, state);
-    if (strcmp(state, "hidden") != 0 && !provider_window(&current, NULL, 0)) snprintf(state, sizeof(state), "hidden");
+    if (strcmp(state, "hidden") != 0 && !provider_window(&current, NULL, 0, NULL, NULL)) snprintf(state, sizeof(state), "hidden");
     const char *action = "none";
     bool overview_available = false;
     int result = 0;
     char selector[CLASS_MAX_SIZE * 2 + 32];
     selector_for(&current, selector, sizeof(selector));
     if (strcmp(direction, "down") == 0 && strcmp(state, "hidden") == 0) {
-        if (ensure_provider(&current) < 0 || hyprctl_dispatch("togglespecialworkspace", "synapse-drawer") < 0) result = 4;
-        else { (void)hyprctl_dispatch("focuswindow", selector); snprintf(state, sizeof(state), "half"); action = "show-half"; }
+        if (ensure_provider(&current) < 0 || hyprctl_dispatch("togglespecialworkspace", "synapse-drawer") < 0 ||
+            apply_half_geometry(&current, selector) < 0) result = 4;
+        else { snprintf(state, sizeof(state), "half"); action = "show-half"; }
     } else if (strcmp(direction, "down") == 0 && strcmp(state, "half") == 0) {
         (void)hyprctl_dispatch("focuswindow", selector);
         if (hyprctl_dispatch("fullscreen", "1") < 0) result = 4;

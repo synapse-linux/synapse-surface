@@ -24,10 +24,14 @@ cat >"$root/bin/hyprctl" <<'SH'
 set -eu
 if [[ ${1-} == clients && ${2-} == -j ]]; then
   if [[ -e $SURFACE_TEST_MARKER ]]; then
-    printf '[{"class":"test.Provider","workspace":{"name":"special:synapse-drawer"}}]\n'
+    printf '[{"class":"test.Provider","workspace":{"name":"special:synapse-drawer"},"floating":false,"monitor":0}]\n'
   else
     printf '[]\n'
   fi
+  exit 0
+fi
+if [[ ${1-} == monitors && ${2-} == -j ]]; then
+  printf '[{"id":0,"x":0,"y":0,"width":2304,"height":1440,"scale":1.5,"transform":0}]\n'
   exit 0
 fi
 if [[ ${1-} == dispatch ]]; then
@@ -53,12 +57,15 @@ export SURFACE_TEST_CALLS="$root/calls"
 
 expect_fail() { if "$@" >/dev/null 2>&1; then echo "expected failure: $*" >&2; exit 1; fi; }
 
-"$binary" --version | grep -Fqx 'synapse-surface 0.1.0-alpha.1'
+"$binary" --version | grep -Fqx 'synapse-surface 0.1.0-alpha.2'
 "$binary" status --format json | python -c 'import json,sys;j=json.load(sys.stdin);assert j["schema"]=="synapse.surface/v1" and j["provider"]=="test-provider" and j["state"]=="hidden"'
 first=$("$binary" swipe down --format json)
 printf '%s' "$first" | python -c 'import json,sys;j=json.load(sys.stdin);assert j["state"]=="half" and j["action"]=="show-half"'
 [[ -e $SURFACE_TEST_MARKER ]]
 grep -Fqx 'togglespecialworkspace|synapse-drawer' "$SURFACE_TEST_CALLS"
+grep -Fqx 'togglefloating|class:^(test\.Provider)$' "$SURFACE_TEST_CALLS"
+grep -Fqx 'resizeactive|exact 1536 480' "$SURFACE_TEST_CALLS"
+grep -Fqx 'moveactive|exact 0 0' "$SURFACE_TEST_CALLS"
 second=$("$binary" swipe down --format json)
 printf '%s' "$second" | python -c 'import json,sys;j=json.load(sys.stdin);assert j["state"]=="full" and j["action"]=="expand-full"'
 grep -Fqx 'fullscreen|1' "$SURFACE_TEST_CALLS"

@@ -44,6 +44,7 @@ official x86-64 baseline.
 
 `data/60-synapse-surface.conf` is the current Hyprland 0.56 compatibility
 integration. It binds four-finger vertical gestures to this generic broker—not
-to Harness—and contains the current provider window on a top-aligned 50% special
-workspace. Provider replacement requires a guarded update of provider data and
-its window-class rule, but not of input bindings.
+to Harness. The C broker moves the configured provider to its special workspace
+and applies top-aligned 50% geometry through bounded direct Hyprland dispatches,
+avoiding deprecated provider-specific window rules. Provider replacement changes
+only provider data, not input bindings.
