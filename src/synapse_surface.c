@@ -17,7 +17,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define SURFACE_VERSION "0.1.0-alpha.2"
+#define SURFACE_VERSION "0.1.0-alpha.3"
 #define CONFIG_LIMIT (64U * 1024U)
 #define OUTPUT_LIMIT (1024U * 1024U)
 #define ARG_MAX_COUNT 8
@@ -181,7 +181,16 @@ static int find_executable(const char *name, char *out, size_t size) {
 static int run_wait(char *const argv[]) {
     pid_t child = fork();
     if (child < 0) return -1;
-    if (child == 0) { execv(argv[0], argv); _exit(127); }
+    if (child == 0) {
+        int nullfd = open("/dev/null", O_RDWR | O_CLOEXEC);
+        if (nullfd >= 0) {
+            dup2(nullfd, STDOUT_FILENO);
+            dup2(nullfd, STDERR_FILENO);
+            if (nullfd > STDERR_FILENO) close(nullfd);
+        }
+        execv(argv[0], argv);
+        _exit(127);
+    }
     int status = 0;
     while (waitpid(child, &status, 0) < 0) if (errno != EINTR) return -1;
     return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;

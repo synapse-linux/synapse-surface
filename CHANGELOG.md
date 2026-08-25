@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.3
+
+- Keep Hyprland dispatcher acknowledgements out of text and JSON contracts.
+
 ## 0.1.0-alpha.2
 
 - Move special-workspace placement and half-height geometry into the generic C

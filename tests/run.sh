@@ -57,7 +57,7 @@ export SURFACE_TEST_CALLS="$root/calls"
 
 expect_fail() { if "$@" >/dev/null 2>&1; then echo "expected failure: $*" >&2; exit 1; fi; }
 
-"$binary" --version | grep -Fqx 'synapse-surface 0.1.0-alpha.2'
+"$binary" --version | grep -Fqx 'synapse-surface 0.1.0-alpha.3'
 "$binary" status --format json | python -c 'import json,sys;j=json.load(sys.stdin);assert j["schema"]=="synapse.surface/v1" and j["provider"]=="test-provider" and j["state"]=="hidden"'
 first=$("$binary" swipe down --format json)
 printf '%s' "$first" | python -c 'import json,sys;j=json.load(sys.stdin);assert j["state"]=="half" and j["action"]=="show-half"'
