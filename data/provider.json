@@ -1,0 +1,10 @@
+{
+  "schema": "synapse.surface.provider/v1",
+  "id": "coding-harness",
+  "desktopId": "org.synapse.Harness",
+  "windowClass": "org.synapse.Harness.Manager",
+  "argv": [
+    "/usr/bin/synapse-harness",
+    "ui"
+  ]
+}
