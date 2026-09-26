@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 CC ?= cc
 PKG_CONFIG ?= pkg-config
 PREFIX ?= /usr
@@ -51,6 +52,7 @@ $(TARGET): $(OBJECT)
 		$(shell $(PKG_CONFIG) --libs json-c $(HOST_PKGS)) $(LAYER_LIBS) $(LDLIBS)
 
 test: $(TARGET)
+	python3 -B tests/test_distribution.py
 	LD_LIBRARY_PATH="$(LAYER_ROOT)$(PREFIX)/lib:$(CORE_ROOT)$(PREFIX)/lib$${LD_LIBRARY_PATH:+:$${LD_LIBRARY_PATH}}" \
 		./tests/run.sh "$(abspath $(TARGET))"
 
@@ -61,6 +63,7 @@ install: $(TARGET)
 	install -D -m 0644 README.md "$(DESTDIR)$(DATADIR)/doc/synapse-surface/README.md"
 	install -D -m 0644 CHANGELOG.md "$(DESTDIR)$(DATADIR)/doc/synapse-surface/CHANGELOG.md"
 	install -D -m 0644 LICENSE "$(DESTDIR)$(DATADIR)/licenses/synapse-surface/LICENSE"
+	install -D -m 0644 docs/LICENSE-AUTHORITY.md "$(DESTDIR)$(DATADIR)/doc/synapse-surface/LICENSE-AUTHORITY.md"
 
 clean:
 	rm -rf "$(BUILD_DIR)"

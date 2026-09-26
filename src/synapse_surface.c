@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 #define _GNU_SOURCE
 #include <synapse/core.h>
 
@@ -28,7 +28,7 @@
 #include <vte/vte.h>
 #pragma GCC diagnostic pop
 
-#define SURFACE_VERSION "0.1.0-alpha.5"
+#define SURFACE_VERSION "0.1.0-alpha.6"
 #define CONFIG_LIMIT (64U * 1024U)
 #define ARG_MAX_COUNT 8
 #define ARG_MAX_SIZE 512

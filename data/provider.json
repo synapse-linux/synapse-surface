@@ -1,10 +1,9 @@
 {
   "schema": "synapse.surface.provider/v1",
   "kind": "terminal",
-  "id": "coding-harness",
-  "desktopId": "org.synapse.Harness",
+  "id": "herdr",
+  "desktopId": "org.synapse.Surface.Herdr",
   "argv": [
-    "/usr/bin/synapse-harness",
-    "ui"
+    "/usr/bin/herdr"
   ]
 }

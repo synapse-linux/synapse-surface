@@ -1,4 +1,16 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Changelog
+
+## 0.1.0-alpha.6 — unreleased
+
+- Migrate reviewed first-party source to MIT; preserve dependency ownership and
+  add source-distribution checks. This is not package or native admission.
+
+- Select Herdr through the terminal provider data using its verified launch/attach
+  command, with an owned integration identity and no changes to gesture routing.
+- Add offline provider identity/schema/argument/permission regressions.
+- Document configuration versus readiness, running-host migration and retained
+  Harness sessions. No live replacement or release qualification is claimed.
 
 ## 0.1.0-alpha.5
 

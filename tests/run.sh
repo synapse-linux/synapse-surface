@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 set -euo pipefail
 
 binary=${1:?binary path required}
@@ -45,7 +46,7 @@ export SURFACE_TEST_OVERVIEW_MARKER="$root/overview-open"
 
 expect_fail() { if "$@" >/dev/null 2>&1; then echo "expected failure: $*" >&2; exit 1; fi; }
 
-"$binary" --version | grep -Fqx 'synapse-surface 0.1.0-alpha.5'
+"$binary" --version | grep -Fqx 'synapse-surface 0.1.0-alpha.6'
 "$binary" status --format json | python -c 'import json,sys;j=json.load(sys.stdin);assert j["schema"]=="synapse.surface/v1" and j["provider"]=="test-provider" and j["state"]=="hidden"'
 first=$("$binary" swipe down --format json)
 printf '%s' "$first" | python -c 'import json,sys;j=json.load(sys.stdin);assert j["state"]=="half" and j["action"]=="show-half"'
@@ -74,9 +75,9 @@ printf '{bad' >"$root/bad.json"; chmod 600 "$root/bad.json"
 SYNAPSE_SURFACE_PROVIDER="$root/bad.json" expect_fail "$binary" status
 ln -s "$root/provider.json" "$root/provider-link.json"
 SYNAPSE_SURFACE_PROVIDER="$root/provider-link.json" expect_fail "$binary" status
-python -m json.tool "$(dirname "$0")/../data/provider.json" >/dev/null
-if grep -q 'synapse-harness' "$(dirname "$0")/../src/synapse_surface.c"; then
-  echo 'broker source must not name the current Harness provider' >&2
+python "$(dirname "$0")/provider_contract.py" "$binary"
+if grep -Eq 'synapse-harness|/usr/bin/herdr|org\.synapse\.Surface\.Herdr' "$(dirname "$0")/../src/synapse_surface.c"; then
+  echo 'broker source must not name the current terminal provider' >&2
   exit 1
 fi
 

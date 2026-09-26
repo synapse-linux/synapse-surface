@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Synapse Surface agent contract
 
 - This project is a generic layer-shell surface broker; never embed Harness,
