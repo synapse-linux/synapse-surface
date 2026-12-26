@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+= ADR-0002: Exact Overlay Layer-Shell and VTE Host with Session Preservation
+
+*Status:* Accepted +
+*Date:* 2026-09-26 +
+*Supersedes:* Special-workspace window geometry (`v0.1.0-alpha.2`, commit `542e101`) +
+*Scope:* `src/synapse_surface.c` (`host_main`, `animate`, `apply_host_command`)
+
+== Context
+
+Early iterations (`v0.1.0-alpha.1`–`v0.1.0-alpha.3`) positioned the drawer via
+Hyprland special workspaces and window rules. That approach coupled drawer
+geometry to compositor workspace layout, could not reliably cover the upper
+shell bar without side overflow, and depended on global Hyprland animation
+settings.
+
+== Decision
+
+Embed a detached GTK3 + `gtk-layer-shell-0` + `vte-2.91` overlay host inside
+the `synapse-surface` binary (`synapse-surface _host`), launched lazily via
+`fork()` + `setsid()` and controlled over a per-user mode-0600 `AF_UNIX`
+stream socket (`control.sock`):
+
+1. **Exact overlay anchoring:** Configure the borderless top-level window on
+   `GTK_LAYER_SHELL_LAYER_OVERLAY` in namespace `"synapse-surface"`, anchored
+   to `TOP`, `LEFT`, and `RIGHT` with `exclusive_zone = -1` so it covers the
+   upper shell bar without displacing tiled windows.
+2. **Local 240 ms animation:** Drive height transitions (`monitor_height / 2`
+   for `SHOW_HALF`, `monitor_height` for `SHOW_FULL`, `1` px for `HIDE`) using
+   a cubic ease-out curve over 240 ms (`ANIMATION_MS`) at 16 ms frames
+   (`FRAME_MS`), independent of global compositor animation settings.
+3. **Focus release and session retention:** On reveal, call
+   `gtk_widget_show_all()`, set `GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE`, and
+   focus `VteTerminal`. On hide completion, set
+   `GTK_LAYER_SHELL_KEYBOARD_MODE_NONE` and call `gtk_widget_hide()` without
+   signaling or terminating the VTE PTY child process.
+4. **Bounded auto-respawn:** Connect `child-exited` on `VteTerminal` to respawn
+   the configured provider after 250 ms up to 5 times (`provider_restarts < 5`).
+
+== Consequences
+
+* Drawer presentation is decoupled from Hyprland window rules and global
+  animation toggles while keeping active terminal workers and scrollback
+  (10,000 lines) alive across hide/reveal cycles.
+* The host stays pinned to GTK3 and `wlr-layer-shell-unstable-v1` (tracked in
+  arc42 §11 Technical Risks).
+* Control writes over `control.sock` are currently one-way without a readiness
+  acknowledgment, so host initialization and native visual behavior remain
+  explicit deployment acceptance gates.

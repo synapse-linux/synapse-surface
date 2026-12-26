@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+[[section-glossary]]
+== Glossary
+
+[cols="2,5",options="header"]
+|===
+|Term |Definition
+
+|`control.sock`
+|Mode-`0600` `AF_UNIX` `SOCK_STREAM` socket under `$RUNTIME_DIR` bound by the
+ detached `_host` process to receive `SHOW_HALF`, `SHOW_FULL`, and `HIDE`
+ commands.
+
+|Declarative Provider
+|External terminal application described purely as validated JSON data in
+ `provider.json` (`synapse.surface.provider/v1`) with bounded direct `argv` and
+ no code coupling in `synapse-surface`.
+
+|Drawer Host (`_host`)
+|Detached GTK3 + `vte-2.91` + `gtk-layer-shell-0` process launched lazily via
+ `synapse-surface _host` (`setsid()`) that owns the overlay window, 240 ms
+ animation loop, keyboard focus mode, and VTE PTY child.
+
+|Exclusive Zone (`-1`)
+|`gtk-layer-shell-0` setting (`gtk_layer_set_exclusive_zone(..., -1)`)
+ instructing the Wayland compositor to render the overlay across the full edge
+ without pushing aside tiled windows or the upper shell bar.
+
+|`org.synapse.Surface.Herdr`
+|Synapse-owned integration `desktopId` used in the candidate `data/provider.json`
+ for `/usr/bin/herdr`; does not imply that upstream Herdr ships that `.desktop`
+ file.
+
+|Overlay Layer
+|Topmost `wlr-layer-shell-unstable-v1` layer (`GTK_LAYER_SHELL_LAYER_OVERLAY`)
+ allowing the drawer to slide over the upper desktop shell bar and normal
+ windows.
+
+|Overview Delegation
+|Routing of `hidden + swipe up` (`synapse-workspaces overview show`) and
+ preemptive `hidden + swipe down` (`synapse-workspaces overview dismiss`) to
+ the external `synapse-workspaces` broker via direct `execv()`.
+
+|Protected Regular File
+|Configuration file passing `lstat()` as a regular file (`S_ISREG`, not a
+ symlink), owned by the current UID or root (`0`), and having no group/world
+ write bits (`(st_mode & 0022) == 0`).
+
+|`provider.json`
+|Default declarative provider manifest installed at
+ `/usr/share/synapse-surface/provider.json` (overridable via
+ `SYNAPSE_SURFACE_PROVIDER`).
+
+|Surface Broker
+|Short-lived CLI execution path of `/usr/bin/synapse-surface` (`status`,
+ `swipe down\|up`, `--version`) that validates configuration, serializes drawer
+ state via `flock`, delegates overview calls, and dispatches `_host` commands.
+
+|Swipe State Machine
+|Idempotent three-state model (`hidden`, `half`, `full`) persisted atomically
+ in `$RUNTIME_DIR/state` (`0600`) and driven by vertical four-finger gestures.
+
+|`synapse.surface/v1`
+|Versioned JSON output schema emitted by `synapse-surface status --format json`
+ and `synapse-surface swipe down\|up --format json`.
+
+|`synapse.surface.provider/v1`
+|Versioned JSON input schema for declarative terminal provider manifests
+ (`schema`, `kind`, `id`, `desktopId`, `argv`).
+
+|VTE (`vte-2.91`)
+|GTK3 Virtual Terminal Emulator widget embedded inside `_host` to run the
+ declarative terminal provider on a PTY (`VTE_PTY_DEFAULT`, 10,000 scrollback
+ lines) while preserving it across drawer hides.
+|===

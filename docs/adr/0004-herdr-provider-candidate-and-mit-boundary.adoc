@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: MIT
+= ADR-0004: Herdr Declarative Provider Candidate and MIT First-Party Source Boundary
+
+*Status:* Accepted +
+*Date:* 2026-09-26 +
+*Scope:* `data/provider.json`, `LICENSE`, `docs/LICENSE-AUTHORITY.md`, `tests/test_distribution.py`, `tests/provider_contract.py`
+
+== Context
+
+Synapse Linux standardized first-party application and runtime-library sources
+on the MIT License while transitioning the default terminal drawer provider
+from the deprecated `synapse-harness` CLI toward `/usr/bin/herdr` (tracked
+across `feature/herdr-provider-v1` and Roadmap A3). Migrating first-party
+source licensing and updating declarative provider data must not conflate a
+source candidate with live host migration, third-party relicensing, or native
+deployment acceptance.
+
+== Decision
+
+1. **MIT first-party source boundary:** License all reviewed first-party source
+   files, build definitions, tests, declarative configs, and documentation
+   under MIT (`LICENSE` + `SPDX-License-Identifier: MIT`), documented in
+   `docs/LICENSE-AUTHORITY.md` and enforced by `tests/test_distribution.py`.
+   Third-party libraries (`gtk+-3.0`, `vte-2.91`, `gtk-layer-shell-0`,
+   `json-c`, `libsynapse-core`) and external providers retain their own
+   licenses and attribution.
+2. **Candidate Herdr provider manifest:** Configure `data/provider.json` with
+   `"id": "herdr"`, `"desktopId": "org.synapse.Surface.Herdr"` (an owned
+   integration identifier, not an upstream desktop entry claim), and
+   `"argv": ["/usr/bin/herdr"]` (Herdr 0.8.2 launch/attach mode without `ui` or
+   `--no-session`).
+3. **Explicit separation of candidate vs. live migration:** Document and enforce
+   that `status` checks configuration and persisted state only (never spawning
+   `_host` or asserting `/usr/bin/herdr` readiness), that an already running
+   `_host` retains its startup provider, and that Harness sessions are not
+   silently fallen back to or auto-imported.
+
+== Consequences
+
+* Source licensing and provenance are auditable offline via `make test`
+  (`tests/test_distribution.py` and `tests/provider_contract.py`).
+* Selecting `/usr/bin/herdr` in `data/provider.json` remains reversible and
+  isolated from the C17 broker and Hyprland bindings.
+* Installing the qualified Herdr package, transitioning an active `_host`
+  without restarting Hyprland or killing sessions, and verifying native focus,
+  resize, and hide/reopen behavior remain mandatory downstream release gates.

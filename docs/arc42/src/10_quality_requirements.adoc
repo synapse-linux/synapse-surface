@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+[[section-quality-scenarios]]
+== Quality Requirements
+
+=== Quality Tree
+
+Structured according to **ISO/IEC 25010**:
+
+[source,text]
+----
+Quality (ISO/IEC 25010)
+├── Security
+│   ├── Input & Config Integrity  -> Protected regular provider.json, strict JSON, no shell eval
+│   ├── Runtime Isolation         -> Mode 0700 runtime dir, mode 0600 state/lock/control.sock, O_NOFOLLOW
+│   └── Binary Hardening          -> PIE, Full RELRO, FORTIFY_SOURCE=3, stack-protector-strong
+├── Functional Suitability
+│   ├── Swipe Determinism         -> Idempotent hidden/half/full state machine + overview preemption
+│   └── Provider Neutrality       -> Zero provider identifiers or logic in src/synapse_surface.c
+├── Reliability
+│   ├── Session Preservation      -> Hide never signals/kills VTE PTY child; 10,000-line scrollback retained
+│   ├── Crash Loop Containment    -> Auto-respawn capped at 5 attempts with 250 ms delay
+│   └── Focus Hygiene             -> Exclusive keyboard mode only when visible; NONE when hidden
+├── Performance Efficiency
+│   └── Animation Smoothness      -> 240 ms cubic ease-out at 16 ms (~60 Hz) independent of compositor toggle
+└── Maintainability & Portability
+    ├── Offline Contract Suite    -> Deterministic CLI, schema, state, and MIT/SPDX verification (make test)
+    └── Baseline ISA & Licensing  -> Official x86-64 baseline; auditable MIT first-party boundary
+----
+
+=== Quality Scenarios
+
+[cols="2,3,3,2",options="header"]
+|===
+|Category |Stimulus & Environment |Expected Response |Measure
+
+|Security (Config Integrity)
+|`provider.json` is replaced with a symlink, group-writable file (`0622`), unknown schema (`v2`), unsupported kind (`shell`), relative `argv[0]`, >8 args, or unsafe token characters.
+|`load_provider()` fails closed before touching runtime state or spawning `_host`, printing an error on stderr and emitting no JSON on stdout.
+|100% of 10 negative mutations in `tests/provider_contract.py` + symlink/bad-JSON cases in `tests/run.sh` exit non-zero with 0 bytes on stdout and no `control.sock` created.
+
+|Security (Runtime Isolation)
+|`synapse-surface swipe down` initializes `$XDG_RUNTIME_DIR/synapse-surface` on first run.
+|Creates runtime directory with owner-only permissions and writes `state`, `lock`, and `control.sock` restricted to the owning user.
+|Directory mode equals `0700`; `state`, `lock`, and `control.sock` modes equal `0600`; verified by `stat -c %a` assertions in `tests/run.sh`.
+
+|Functional Suitability (Overview Preemption)
+|Workspace overview is open while drawer state is `hidden`, and user performs a 4-finger swipe down.
+|Broker runs `synapse-workspaces overview dismiss`, closes overview, keeps drawer `hidden`, and sends no command to `_host`.
+|0 host commands written to `control.sock`; JSON returns `"state":"hidden"`, `"action":"overview-hide"`, `"overviewAvailable":true`.
+
+|Functional Suitability (Provider Neutrality)
+|Source tree is inspected during `make test` after updating `data/provider.json`.
+|`src/synapse_surface.c` contains no references to `synapse-harness`, `/usr/bin/herdr`, or `org.synapse.Surface.Herdr`.
+|0 matches in `tests/run.sh` grep gate; `data/60-synapse-surface.conf` unchanged across provider swaps.
+
+|Reliability (Session Preservation & Focus)
+|User has an active terminal session in `half` or `full` state and performs a 4-finger swipe up.
+|`_host` animates to `1` px over 240 ms, sets `GTK_LAYER_SHELL_KEYBOARD_MODE_NONE`, hides the window, and keeps the VTE PTY child alive.
+|0 termination signals sent to provider PID on hide; keyboard focus returns to desktop windows; verified at native Wayland acceptance gate.
+
+|Performance Efficiency (Animation)
+|User triggers `SHOW_HALF`, `SHOW_FULL`, or `HIDE` while global Hyprland animations are disabled.
+|`_host` runs its local GTK timeout loop (`16` ms frames) using cubic ease-out until `elapsed >= 240` ms.
+|Transition completes in `240` ms (`ANIMATION_MS`) with `16` ms frame ticks (`FRAME_MS`), independent of compositor animation config.
+
+|Maintainability (Licensing & Build)
+|Contributor runs `make clean all test` on `x86-64` Linux.
+|Compiles cleanly with `-std=c17 -Wall -Wextra -Wpedantic -Werror` and passes distribution, CLI, and provider contract tests.
+|0 compiler warnings/errors; 100% pass across `tests/test_distribution.py`, `tests/run.sh`, and `tests/provider_contract.py`.
+|===

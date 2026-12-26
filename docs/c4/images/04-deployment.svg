@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 590" width="960" height="590" role="img" aria-labelledby="title desc">
+  <title id="title">Synapse Surface — C4 Deployment View</title>
+  <desc id="desc">Deployment diagram mapping packaged binaries, static data, per-user runtime files, short-lived broker process, detached overlay host, VTE child provider, and Hyprland compositor on Linux x86-64.</desc>
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .title { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; fill: #475569; }
+      .node-outer { fill: #f8fafc; stroke: #334155; stroke-width: 1.8; rx: 12; }
+      .node-inner { fill: #ffffff; stroke: #64748b; stroke-width: 1.3; rx: 9; }
+      .node-title { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12.5px; font-weight: 700; fill: #0f172a; }
+      .node-sub { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; fill: #475569; }
+      .art-core { fill: #1168bd; stroke: #0b4884; stroke-width: 1.4; rx: 7; }
+      .art-cfg { fill: #2b6cb0; stroke: #1e4e8c; stroke-width: 1.4; rx: 7; }
+      .art-ext { fill: #64748b; stroke: #475569; stroke-width: 1.4; rx: 7; }
+      .art-label { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+      .art-desc { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; fill: #f1f5f9; text-anchor: middle; }
+      .edge { fill: none; stroke: #334155; stroke-width: 1.65; marker-end: url(#arrow); }
+      .edge-label { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 9.8px; font-weight: 600; fill: #1e293b; text-anchor: middle; }
+      .label-bg { fill: #ffffff; fill-opacity: 0.94; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="960" height="590"/>
+
+  <!-- Header -->
+  <text class="title" x="32" y="36">C4 Deployment View — Linux x86-64 Wayland User Session</text>
+  <text class="subtitle" x="32" y="55">Process boundaries, FHS package layout, and per-user runtime permissions (0700 / 0600)</text>
+
+  <!-- Outer Node -->
+  <rect class="node-outer" x="28" y="74" width="904" height="492"/>
+  <text class="node-title" x="48" y="98">Linux x86-64 Host — Wayland Graphical User Session</text>
+  <text class="node-sub" x="48" y="114">Baseline ISA: -march=x86-64 -mtune=generic | Shared libs: libsynapse-core, json-c, gtk+-3.0, vte-2.91, gtk-layer-shell-0</text>
+
+  <!-- Top Left Node: Packaged FHS Static Files -->
+  <rect class="node-inner" x="48" y="132" width="276" height="176"/>
+  <text class="node-title" x="64" y="154">/usr/share/synapse-surface/</text>
+  <text class="node-sub" x="64" y="169">Root-owned regular files (mode 0644)</text>
+
+  <rect class="art-cfg" x="64" y="182" width="244" height="50"/>
+  <text class="art-label" x="186" y="203">provider.json</text>
+  <text class="art-desc" x="186" y="220">schema v1; candidate: /usr/bin/herdr</text>
+
+  <rect class="art-cfg" x="64" y="244" width="244" height="50"/>
+  <text class="art-label" x="186" y="265">60-synapse-surface.conf</text>
+  <text class="art-desc" x="186" y="282">Hyprland 0.56 4-finger gesture bindings</text>
+
+  <!-- Bottom Left Node: XDG Runtime Directory -->
+  <rect class="node-inner" x="48" y="334" width="276" height="212"/>
+  <text class="node-title" x="64" y="356">$XDG_RUNTIME_DIR/synapse-surface/</text>
+  <text class="node-sub" x="64" y="371">User-owned dir (mode 0700); override via env</text>
+
+  <rect class="art-ext" x="64" y="384" width="244" height="44"/>
+  <text class="art-label" x="186" y="403">state (mode 0600)</text>
+  <text class="art-desc" x="186" y="418">Atomic persisted value: hidden | half | full</text>
+
+  <rect class="art-ext" x="64" y="438" width="244" height="44"/>
+  <text class="art-label" x="186" y="457">lock (mode 0600, O_NOFOLLOW)</text>
+  <text class="art-desc" x="186" y="472">Exclusive flock(LOCK_EX) serialization</text>
+
+  <rect class="art-ext" x="64" y="492" width="244" height="44"/>
+  <text class="art-label" x="186" y="511">control.sock (mode 0600)</text>
+  <text class="art-desc" x="186" y="526">AF_UNIX stream listener owned by _host</text>
+
+  <!-- Center Node: Broker & Host Processes -->
+  <rect class="node-inner" x="358" y="132" width="272" height="414"/>
+  <text class="node-title" x="374" y="154">/usr/bin/synapse-surface</text>
+  <text class="node-sub" x="374" y="169">Hardened PIE binary (mode 0755)</text>
+
+  <rect class="art-core" x="374" y="186" width="240" height="114"/>
+  <text class="art-label" x="494" y="210">Short-Lived Broker Process</text>
+  <text class="art-desc" x="494" y="228">Invoked per swipe or CLI status</text>
+  <text class="art-desc" x="494" y="244">Reads provider.json every run</text>
+  <text class="art-desc" x="494" y="260">Never stays resident</text>
+  <text class="art-desc" x="494" y="276">Exits 0 / 2 / 3 / 4</text>
+
+  <rect class="art-core" x="374" y="348" width="240" height="178"/>
+  <text class="art-label" x="494" y="372">Detached Host Process (_host)</text>
+  <text class="art-desc" x="494" y="390">Launched lazily via fork + setsid</text>
+  <text class="art-desc" x="494" y="406">Loads provider.json once at startup</text>
+  <text class="art-desc" x="494" y="422">GTK3 main loop + GIOChannel watch</text>
+  <text class="art-desc" x="494" y="438">Layer-shell OVERLAY (TOP/LEFT/RIGHT)</text>
+  <text class="art-desc" x="494" y="454">VteTerminal (10,000 scrollback lines)</text>
+  <text class="art-desc" x="494" y="470">Survives drawer hide; max 5 respawns</text>
+  <text class="art-desc" x="494" y="492">Note: replacing provider.json does not</text>
+  <text class="art-desc" x="494" y="506">migrate an already running _host</text>
+
+  <!-- Right Nodes: External Session Processes -->
+  <rect class="node-inner" x="664" y="132" width="248" height="122"/>
+  <text class="node-title" x="680" y="154">Wayland Compositor</text>
+  <text class="node-sub" x="680" y="169">Hyprland 0.56+ user session</text>
+  <rect class="art-ext" x="680" y="182" width="216" height="58"/>
+  <text class="art-label" x="788" y="204">Hyprland + Layer-Shell</text>
+  <text class="art-desc" x="788" y="222">4-finger gestures &amp; overlay output</text>
+
+  <rect class="node-inner" x="664" y="276" width="248" height="122"/>
+  <text class="node-title" x="680" y="298">Workspace Overview</text>
+  <text class="node-sub" x="680" y="313">Resolved via PATH</text>
+  <rect class="art-ext" x="680" y="326" width="216" height="58"/>
+  <text class="art-label" x="788" y="348">synapse-workspaces</text>
+  <text class="art-desc" x="788" y="366">overview show / dismiss</text>
+
+  <rect class="node-inner" x="664" y="420" width="248" height="126"/>
+  <text class="node-title" x="680" y="442">Hosted Provider Process</text>
+  <text class="node-sub" x="680" y="457">Child of _host inside VTE PTY</text>
+  <rect class="art-ext" x="680" y="470" width="216" height="62"/>
+  <text class="art-label" x="788" y="492">Terminal Provider</text>
+  <text class="art-desc" x="788" y="508">Candidate: /usr/bin/herdr</text>
+  <text class="art-desc" x="788" y="522">(separately packaged &amp; licensed)</text>
+
+  <!-- Edges -->
+  <!-- provider.json -> Broker -->
+  <path class="edge" d="M 308 207 L 372 222"/>
+  <!-- Broker -> _host (launch / IPC) -->
+  <path class="edge" d="M 494 300 L 494 346"/>
+  <rect class="label-bg" x="424" y="310" width="140" height="24" rx="3"/>
+  <text class="edge-label" x="494" y="325">setsid _host / control.sock</text>
+
+  <!-- Broker <-> Runtime Dir -->
+  <path class="edge" d="M 374 268 L 310 406"/>
+  <!-- _host -> control.sock -->
+  <path class="edge" d="M 374 494 L 310 512"/>
+
+  <!-- Hyprland -> Broker -->
+  <path class="edge" d="M 680 206 L 616 226"/>
+  <!-- _host -> Hyprland -->
+  <path class="edge" d="M 614 384 L 678 232"/>
+
+  <!-- Broker -> synapse-workspaces -->
+  <path class="edge" d="M 614 266 L 678 342"/>
+
+  <!-- _host -> Terminal Provider -->
+  <path class="edge" d="M 614 484 L 678 498"/>
+</svg>

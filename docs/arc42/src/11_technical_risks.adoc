@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+[[section-technical-risks]]
+== Risks and Technical Debt
+
+[cols="1,2,1,1,1,3,2",options="header"]
+|===
+|# |Item |Type |Impact |Priority |Mitigation |Reference
+
+|1
+|**VTE-only host / WebKit mode unimplemented:** `load_provider()` accepts only `"kind": "terminal"` and `host_main()` embeds `VteTerminal` directly. Non-terminal or WebKit-based drawer providers cannot be hosted today.
+|Debt
+|Medium
+|Medium
+|Keep `"kind": "terminal"` enforced explicitly (fail closed on unknown kinds) until a versioned provider schema and pluggable surface backend are specified and qualified.
+|`src/synapse_surface.c` (`load_provider`, `host_main`)
+
+|2
+|**Transition of `provider.json` from deprecated `synapse-harness` to `herdr`:** `a282282` selects `/usr/bin/herdr` as a source candidate, while the broader transition from deprecated `synapse-harness` to `herdr` is tracked on separate branch `feature/herdr-provider-v1` / Roadmap A3. A running `_host` retains its startup provider, Harness sessions are not auto-imported into Herdr, and live replacement must not restart Hyprland or kill active sessions.
+|Risk / Debt
+|High
+|High
+|Require the separately qualified Herdr package prior to selection; inventory active overrides and sessions; retain rollback copies; perform an explicitly authorized host transition without silent fallback to Harness.
+|link:../../adr/0004-herdr-provider-candidate-and-mit-boundary.adoc[ADR-0004], `README.md`, `CHANGELOG.md`
+
+|3
+|**Unacknowledged control socket and readiness gap:** `send_host()` writes `SHOW_HALF`/`SHOW_FULL`/`HIDE` to `control.sock` and closes immediately without waiting for host acknowledgment or provider readiness; `status` inspects config and persisted `state` only and cannot detect a missing `/usr/bin/herdr` binary or dead `_host`.
+|Debt / Risk
+|High
+|High
+|Do not treat a successful control write or `status` exit `0` as functional readiness; keep native failure, focus, resize, and hide/reopen verification as mandatory deployment gates; evaluate a bounded ACK/health reply in a future protocol revision.
+|`src/synapse_surface.c` (`send_host`, `main`), `tests/provider_contract.py`
+
+|4
+|**GTK3 and `gtk-layer-shell-0` lifecycle & crash-counter limits:** Host relies on GTK3 (maintenance mode) and `wlr-layer-shell-unstable-v1`; `monitor_height()` falls back to `960` px when GDK monitor lookup fails; `provider_restarts` caps respawns at `5` over the entire `_host` lifetime without decay or CLI crash reporting.
+|Risk / Debt
+|Medium
+|Medium
+|Monitor GTK4/layer-shell migration readiness across Synapse GUIs; validate multi-monitor geometry during physical acceptance; consider time-windowed respawn backoff and crash surfacing in future milestones.
+|link:../../adr/0002-overlay-layer-shell-vte-host.adoc[ADR-0002], `src/synapse_surface.c` (`host_main`, `monitor_height`, `provider_exited`)
+
+|5
+|**Offline-only automated test coverage vs. native Wayland acceptance:** `tests/run.sh` uses `SYNAPSE_SURFACE_FAKE_CONTROL` and never launches GTK3, `gtk-layer-shell-0`, VTE, or `/usr/bin/herdr`. Visual anchoring, bar overlap, exclusive keyboard release, resize, and real animation timing are unverified by `make test`.
+|Risk
+|High
+|High
+|Document offline test scope explicitly in `README.md`, `tests/provider_contract.py`, and release checklists; require guarded physical Wayland/Hyprland acceptance before package or image admission.
+|`tests/run.sh`, `tests/provider_contract.py`, `docs/LICENSE-AUTHORITY.md`
+
+|6
+|**Hyprland 0.56 gesture syntax coupling:** `data/60-synapse-surface.conf` uses Hyprland 0.56 `gesture = 4, ...` directives. Upstream Hyprland upgrades can break gesture dispatch.
+|Risk
+|Medium
+|Medium
+|Keep gesture integration version-gated, linted before reload, and paired with an exact rollback copy per `AGENTS.md`.
+|`data/60-synapse-surface.conf`, `AGENTS.md`
+|===

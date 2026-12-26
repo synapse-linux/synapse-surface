@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+[[section-deployment-view]]
+== Deployment View
+
+=== Infrastructure and Runtime Mapping
+
+Synapse Surface deploys locally inside a Linux `x86-64` Wayland desktop user
+session (Hyprland 0.56+ compatibility profile). It requires no network sockets,
+no elevated root daemon, and no system-wide D-Bus service.
+
+.C4 Deployment View — Filesystem Layout and Process Boundaries in a Linux x86-64 Wayland Session
+image::../../c4/images/04-deployment.svg[C4 Deployment Diagram mapping /usr/share/synapse-surface, $XDG_RUNTIME_DIR/synapse-surface, /usr/bin/synapse-surface broker and _host processes, Hyprland compositor, synapse-workspaces, and VTE provider child,width=760]
+
+=== Packaged Filesystem Layout (`Makefile` `install` Target)
+
+[cols="3,1,4",options="header"]
+|===
+|Path |Mode |Contents / Role
+
+|`/usr/bin/synapse-surface`
+|`0755`
+|Hardened PIE `x86-64` binary serving both CLI/swipe broker and detached `_host`.
+
+|`/usr/share/synapse-surface/provider.json`
+|`0644`
+|Default declarative provider manifest (`synapse.surface.provider/v1`; candidate
+ selects `/usr/bin/herdr`). Root-owned regular file.
+
+|`/usr/share/synapse-surface/60-synapse-surface.conf`
+|`0644`
+|Hyprland 0.56 four-finger swipe gesture bindings targeting
+ `/usr/bin/synapse-surface`.
+
+|`/usr/share/doc/synapse-surface/{README.md,CHANGELOG.md,LICENSE-AUTHORITY.md}`
+|`0644`
+|Packaged top-level summary, changelog, and license provenance record.
+
+|`/usr/share/licenses/synapse-surface/LICENSE`
+|`0644`
+|First-party MIT License text.
+|===
+
+=== Per-User Runtime Directory
+
+At runtime, Synapse Surface creates and enforces permissions on
+`$XDG_RUNTIME_DIR/synapse-surface` (or `SYNAPSE_SURFACE_RUNTIME_DIR`):
+
+[cols="3,1,4",options="header"]
+|===
+|Path |Mode |Contents / Role
+
+|`$RUNTIME_DIR/`
+|`0700`
+|Per-user private runtime directory (`synapse_mkdir_p` + `chmod(0700)`).
+
+|`$RUNTIME_DIR/state`
+|`0600`
+|Atomically written persisted drawer state (`hidden\n`, `half\n`, or `full\n`).
+
+|`$RUNTIME_DIR/lock`
+|`0600`
+|Lock file opened with `O_CREAT \| O_RDWR \| O_CLOEXEC \| O_NOFOLLOW` for
+ `flock(LOCK_EX)` swipe serialization.
+
+|`$RUNTIME_DIR/control.sock`
+|`0600`
+|`AF_UNIX` `SOCK_STREAM` listener bound by detached `_host` (`unlink` + `bind`
+ + `chmod(0600)` + `listen(..., 8)`).
+|===
+
+=== Deployment and Live Migration Boundaries
+
+* **Candidate status (`a282282`):** The shipped `data/provider.json` selects
+  `/usr/bin/herdr`, which must be installed from a separately qualified package
+  before selecting this configuration on a live system.
+* **Running-host retention:** Because `_host` loads `provider.json` once in
+  `host_main()`, upgrading `/usr/share/synapse-surface/provider.json` on disk
+  does **not** migrate an already running `_host` process or convert existing
+  `synapse-harness` sessions into Herdr sessions.
+* **Safe transition requirement:** Live transition from an existing provider
+  host must inventory active overrides and sessions, retain previous artifacts
+  for rollback, and execute an explicitly authorized host transition without
+  restarting Hyprland or terminating active user sessions.

@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: MIT
+[[section-solution-strategy]]
+== Solution Strategy
+
+Synapse Surface adopts a minimalist, single-binary dual-role C17 architecture
+designed to satisfy the quality goals in <<section-introduction-and-goals>>
+without introducing heavy background daemons, shell parsing, or provider
+coupling.
+
+[cols="2,3,2",options="header"]
+|===
+|Architectural Decision / Approach |Summary |Quality Goals Addressed
+
+|Single C17 binary with short-lived broker + lazy detached `_host`
+|The same `/usr/bin/synapse-surface` executable serves short-lived CLI/gesture
+ invocations (`status`, `swipe`, `--version`) and, when first needed by a
+ reveal/hide command, spawns a detached session host (`_host`) via `setsid()`
+ over a mode-`0600` `AF_UNIX` stream socket (`control.sock`).
+|Predictable Visual Responsiveness; Session & Focus Reliability
+
+|Declarative, strictly validated `provider.json` boundary
+|All provider identity and launch parameters live in a protected regular JSON
+ file (`synapse.surface.provider/v1`) verified via `lstat`, ownership/mode
+ checks, strict `json-c` parsing, safe-token rules, and absolute direct `argv`
+ with zero shell evaluation. See link:../../adr/0001-declarative-provider-contract.adoc[ADR-0001].
+|Security & Input Integrity; Provider Replaceability
+
+|Exact Wayland overlay layer-shell + embedded VTE host
+|Instead of Hyprland special-workspace window rules, `_host` creates a
+ borderless `GTK_LAYER_SHELL_LAYER_OVERLAY` window anchored to `TOP`, `LEFT`,
+ and `RIGHT` (`exclusive_zone = -1`), hosting a `VteTerminal` animated locally
+ over 240 ms (cubic ease-out) and hidden via `gtk_widget_hide()` +
+ `KEYBOARD_MODE_NONE` without terminating the child PTY. See
+ link:../../adr/0002-overlay-layer-shell-vte-host.adoc[ADR-0002].
+|Predictable Visual Responsiveness; Session & Focus Reliability
+
+|`flock`-serialized atomic state machine & overview preemption
+|Every `swipe` acquires an exclusive `flock(LOCK_EX)` on `$RUNTIME_DIR/lock`,
+ reads persisted `state`, prioritizes `synapse-workspaces overview dismiss` on
+ `hidden + down`, dispatches a host command only on actual drawer transitions,
+ and persists the new state with `synapse_atomic_write(..., 0600)`. See
+ link:../../adr/0003-overview-delegation-and-dismiss-priority.adoc[ADR-0003].
+|Session & Focus Reliability; Security & Input Integrity
+
+|Environment-injectable offline test seams & MIT provenance gate
+|Four narrow environment variables (`SYNAPSE_SURFACE_PROVIDER`,
+ `SYNAPSE_SURFACE_RUNTIME_DIR`, `SYNAPSE_SURFACE_FAKE_CONTROL`,
+ `SYNAPSE_SURFACE_SELF`) allow deterministic offline verification of the state
+ machine, overview delegation, permissions, and schema rejection, paired with
+ automated MIT/SPDX distribution tests. See
+ link:../../adr/0004-herdr-provider-candidate-and-mit-boundary.adoc[ADR-0004].
+|Deterministic Offline Testability; Security & Input Integrity
+|===

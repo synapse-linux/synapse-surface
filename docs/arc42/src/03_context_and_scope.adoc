@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+[[section-system-scope-and-context]]
+== Context and Scope
+
+=== Business Context
+
+Synapse Surface sits between desktop gesture/CLI triggers and a replaceable
+terminal provider, coordinating drawer visibility with the Wayland compositor
+and the workspace overview broker.
+
+.C4 Level 1 — System Context for Synapse Surface (implemented in `a282282`)
+image::../../c4/images/01-system-context.svg[Synapse Surface System Context Diagram showing Desktop User, Hyprland Compositor, Synapse Surface, synapse-workspaces, Terminal Provider, and XDG Runtime Storage,width=760]
+
+* **Desktop User:** Triggers four-finger vertical swipes on the trackpad,
+  invokes `synapse-surface` CLI commands (`status`, `swipe`, `--version`), and
+  interacts directly with the hosted terminal provider when the drawer is open.
+* **Hyprland Compositor:** Translates four-finger vertical swipes (via
+  `data/60-synapse-surface.conf`) into `/usr/bin/synapse-surface swipe down|up`
+  invocations and composites the overlay layer-shell surface over the desktop
+  and upper shell bar.
+* **synapse-workspaces:** External workspace overview broker queried for
+  preemptive `overview dismiss` on `hidden + down` and invoked for
+  `overview show` on `hidden + up`.
+* **Terminal Provider:** Replaceable external terminal program (candidate:
+  `/usr/bin/herdr` in persistent launch/attach mode) launched inside the VTE
+  pseudo-terminal via direct `argv` and kept alive while hidden.
+* **XDG Runtime Storage:** Local per-user runtime directory storing serialized
+  drawer state, lock file, and Unix control socket.
+
+=== Technical Context
+
+[cols="2,2,2,3",options="header"]
+|===
+|Partner |Input to Synapse Surface |Output from Synapse Surface |Protocol / Mechanism
+
+|Hyprland Compositor (Gestures)
+|`swipe down`, `swipe up` triggers
+|Process exit code (`0`/`2`/`3`/`4`); stdout/stderr
+|Hyprland `gesture = 4, down\|up, dispatcher, exec, /usr/bin/synapse-surface ...` (`60-synapse-surface.conf`)
+
+|Hyprland Compositor (Presentation)
+|Monitor geometry (`GdkMonitor`), keyboard/pointer focus events
+|Overlay surface geometry (`TOP\|LEFT\|RIGHT`, `exclusive_zone = -1`), keyboard focus mode (`EXCLUSIVE` / `NONE`)
+|Wayland + `wlr-layer-shell-unstable-v1` via `gtk+-3.0` and `gtk-layer-shell-0`
+
+|Desktop User / Calling Scripts
+|CLI argv (`status`, `swipe down\|up`, `--format text\|json`, `--version`) and env overrides
+|`synapse.surface/v1` JSON or `en_US` text on stdout; diagnostics on stderr
+|POSIX process invocation, stdio, exit status
+
+|Declarative Provider Config (`provider.json`)
+|JSON document (`schema`, `kind`, `id`, `desktopId`, `argv`)
+|Read-only validation; exit `3` on violation
+|Local regular file (`lstat`, mode check, `synapse_read_file`, `json-c`), max 64 KiB
+
+|synapse-workspaces
+|Process exit status (`0` = handled/dismissed, non-zero = unavailable/not open)
+|Direct argv `[".../synapse-workspaces", "overview", "dismiss"\|"show"]`
+|`PATH` lookup (`access(X_OK)`), `fork()` + `execv()`, stdio redirected to `/dev/null`
+
+|Terminal Provider (e.g., `/usr/bin/herdr`)
+|Terminal output rendered in VTE; `child-exited` signal on termination
+|Bounded direct `argv` (1–8 args, absolute `argv[0]`), working dir `$HOME`, user keystrokes
+|VTE PTY (`vte_terminal_spawn_async`, `VTE_PTY_DEFAULT`, 10,000 scrollback lines)
+
+|XDG Runtime Storage
+|Persisted state string (`hidden`\|`half`\|`full`), `flock` acquisition
+|Atomic `state` writes (`0600`), `lock` (`0600`), `control.sock` (`0600`)
+|POSIX filesystem + `AF_UNIX` `SOCK_STREAM` (`SHOW_HALF\n`, `SHOW_FULL\n`, `HIDE\n`)
+|===
