@@ -1,6 +1,15 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Changelog
 
+## 0.1.0-alpha.7
+
+- Add provider-neutral `window` provider kind (`windowClass`) for native Wayland
+  applications using Hyprland Lua/legacy dispatchers (`half`, `full`, `hidden` in
+  `special:synapse-surface`, and `restore` for desktop-menu activation) while
+  preserving `terminal` VTE overlay providers.
+- Configure `data/provider.json` for `herdr-app` (`/usr/bin/synapse-herdr`,
+  `windowClass: "herdr-app"`).
+
 ## 0.1.0-alpha.6 — unreleased
 
 - Migrate reviewed first-party source to MIT; preserve dependency ownership and

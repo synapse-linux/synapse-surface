@@ -1,9 +1,10 @@
 {
   "schema": "synapse.surface.provider/v1",
-  "kind": "terminal",
-  "id": "herdr",
-  "desktopId": "org.synapse.Surface.Herdr",
+  "kind": "window",
+  "id": "herdr-app",
+  "desktopId": "herdr-app.desktop",
+  "windowClass": "herdr-app",
   "argv": [
-    "/usr/bin/herdr"
+    "/usr/bin/synapse-herdr"
   ]
 }
