@@ -562,15 +562,24 @@ static int hypr_move_workspace(const char *bin, hypr_mode mode, const char *addr
     return hypr_dispatch_checked(argv);
 }
 
+static bool is_auth_prompt_class(const char *cls) {
+    if (!cls || !*cls) return false;
+    return strcmp(cls, "hyprpolkitagent") == 0 ||
+           strcmp(cls, "gcr-prompter") == 0 ||
+           strcmp(cls, "org.kde.polkit-kde-authentication-agent-1") == 0 ||
+           strncmp(cls, "pinentry", 8) == 0 ||
+           strncmp(cls, "Pinentry", 8) == 0;
+}
+
 static int hypr_set_float(const char *bin, hypr_mode mode, const client_observation *obs, bool want_float) {
+    if (obs->floating == want_float) return 0;
     if (mode == HYPR_MODE_LUA) {
         char expr[160];
         int n = snprintf(expr, sizeof(expr),
                          "hl.dsp.window.float({ action = \"%s\", window = \"address:%s\" })",
-                         want_float ? "set" : "unset", obs->address);
+                         want_float ? "on" : "off", obs->address);
         return (n > 0 && (size_t)n < sizeof(expr)) ? hypr_dispatch_lua_expr(bin, expr) : -1;
     }
-    if (obs->floating == want_float) return 0;
     char sel[64];
     snprintf(sel, sizeof(sel), "address:%s", obs->address);
     char *argv[] = {(char *)bin, "dispatch", want_float ? "setfloating" : "settiled", sel, NULL};
@@ -578,14 +587,14 @@ static int hypr_set_float(const char *bin, hypr_mode mode, const client_observat
 }
 
 static int hypr_set_pin(const char *bin, hypr_mode mode, const client_observation *obs, bool want_pin) {
+    if (obs->pinned == want_pin) return 0;
     if (mode == HYPR_MODE_LUA) {
         char expr[160];
         int n = snprintf(expr, sizeof(expr),
-                         "hl.dsp.window.pin({ action = \"%s\", window = \"address:%s\" })",
-                         want_pin ? "set" : "unset", obs->address);
+                         "hl.dsp.window.pin({ window = \"address:%s\" })",
+                         obs->address);
         return (n > 0 && (size_t)n < sizeof(expr)) ? hypr_dispatch_lua_expr(bin, expr) : -1;
     }
-    if (obs->pinned == want_pin) return 0;
     char sel[64];
     snprintf(sel, sizeof(sel), "address:%s", obs->address);
     char *argv[] = {(char *)bin, "dispatch", "pin", sel, NULL};
@@ -602,6 +611,59 @@ static int hypr_unset_fullscreen(const char *bin, hypr_mode mode, const client_o
         return (n > 0 && (size_t)n < sizeof(expr)) ? hypr_dispatch_lua_expr(bin, expr) : -1;
     }
     return 0;
+}
+
+static void hypr_raise_and_focus_top(const char *bin, hypr_mode mode, const char *addr) {
+    if (mode == HYPR_MODE_LUA) {
+        char expr[192];
+        snprintf(expr, sizeof(expr),
+                 "hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:%s\" })", addr);
+        (void)hypr_dispatch_lua_expr(bin, expr);
+        snprintf(expr, sizeof(expr), "hl.dsp.focus({ window = \"address:%s\" })", addr);
+        (void)hypr_dispatch_lua_expr(bin, expr);
+        return;
+    }
+    char arg_zo[96], arg_fc[64];
+    snprintf(arg_zo, sizeof(arg_zo), "top,address:%s", addr);
+    snprintf(arg_fc, sizeof(arg_fc), "address:%s", addr);
+    char *zo[] = {(char *)bin, "dispatch", "alterzorder", arg_zo, NULL};
+    char *fc[] = {(char *)bin, "dispatch", "focuswindow", arg_fc, NULL};
+    (void)hypr_dispatch_checked(zo);
+    (void)hypr_dispatch_checked(fc);
+}
+
+static void raise_active_auth_prompts(const char *hyprctl_bin, hypr_mode mode) {
+    char *argv[] = {(char *)hyprctl_bin, "clients", "-j", NULL};
+    char *raw = NULL;
+    size_t len = 0;
+    if (run_capture(argv, &raw, &len, 2500) < 0 || !raw) return;
+    json_object *arr = json_tokener_parse(raw);
+    free(raw);
+    if (!arr || !json_object_is_type(arr, json_type_array)) {
+        if (arr) json_object_put(arr);
+        return;
+    }
+    for (size_t i = 0; i < json_object_array_length(arr); i++) {
+        json_object *c = json_object_array_get_idx(arr, i);
+        if (!c || !json_object_is_type(c, json_type_object)) continue;
+        json_object *jcls = NULL, *jinit = NULL, *jaddr = NULL, *jfloat = NULL, *jpin = NULL, *jmap = NULL;
+        if (json_object_object_get_ex(c, "mapped", &jmap) && !json_object_get_boolean(jmap)) continue;
+        const char *cls = json_object_object_get_ex(c, "class", &jcls) ? json_object_get_string(jcls) : "";
+        const char *icls = json_object_object_get_ex(c, "initialClass", &jinit) ? json_object_get_string(jinit) : "";
+        const char *addr = json_object_object_get_ex(c, "address", &jaddr) ? json_object_get_string(jaddr) : "";
+        if ((is_auth_prompt_class(cls) || is_auth_prompt_class(icls)) && valid_window_address(addr)) {
+            client_observation aobs;
+            memset(&aobs, 0, sizeof(aobs));
+            aobs.found = true;
+            snprintf(aobs.address, sizeof(aobs.address), "%s", addr);
+            if (json_object_object_get_ex(c, "floating", &jfloat)) aobs.floating = json_object_get_boolean(jfloat);
+            if (json_object_object_get_ex(c, "pinned", &jpin)) aobs.pinned = json_object_get_boolean(jpin);
+            if (!aobs.floating && hypr_set_float(hyprctl_bin, mode, &aobs, true) == 0) aobs.floating = true;
+            if (aobs.floating && !aobs.pinned && hypr_set_pin(hyprctl_bin, mode, &aobs, true) == 0) aobs.pinned = true;
+            hypr_raise_and_focus_top(hyprctl_bin, mode, aobs.address);
+        }
+    }
+    json_object_put(arr);
 }
 
 static int hypr_place_and_focus(const char *bin, hypr_mode mode, const char *addr, int x, int y, int w, int h) {
@@ -674,6 +736,8 @@ static int apply_window_command(const provider *p, const char *command) {
     if (strcmp(command, "RESTORE") == 0) {
         (void)hypr_unset_fullscreen(hyprctl_bin, mode, &obs);
         (void)hypr_set_pin(hyprctl_bin, mode, &obs, false);
+        (void)find_provider_window(hyprctl_bin, p, &obs);
+        if (!obs.found) return -1;
         (void)hypr_set_float(hyprctl_bin, mode, &obs, false);
         if (hypr_move_workspace(hyprctl_bin, mode, obs.address, mon.workspace) < 0) return -1;
         return hypr_focus_only(hyprctl_bin, mode, obs.address);
@@ -686,19 +750,26 @@ static int apply_window_command(const provider *p, const char *command) {
     int target_y = mon.y + mon.top_reserved;
 
     (void)hypr_unset_fullscreen(hyprctl_bin, mode, &obs);
-    if (hypr_move_workspace(hyprctl_bin, mode, obs.address, mon.workspace) < 0) return -1;
+    if (!obs.pinned) {
+        if (hypr_move_workspace(hyprctl_bin, mode, obs.address, mon.workspace) < 0) return -1;
+        if (find_provider_window(hyprctl_bin, p, &obs) < 0 || !obs.found) return -1;
+    }
     if (hypr_set_float(hyprctl_bin, mode, &obs, true) < 0) return -1;
-    (void)hypr_set_pin(hyprctl_bin, mode, &obs, true);
-    return hypr_place_and_focus(hyprctl_bin, mode, obs.address, mon.x, target_y, mon.logical_w, target_h);
+    if (find_provider_window(hyprctl_bin, p, &obs) < 0 || !obs.found) return -1;
+    if (hypr_set_pin(hyprctl_bin, mode, &obs, true) < 0) return -1;
+    if (hypr_place_and_focus(hyprctl_bin, mode, obs.address, mon.x, target_y, mon.logical_w, target_h) < 0)
+        return -1;
+    raise_active_auth_prompts(hyprctl_bin, mode);
+    return 0;
 }
 
-static bool window_provider_present(const provider *p) {
+static bool window_provider_overlay_active(const provider *p) {
     const char *fake = getenv("SYNAPSE_SURFACE_FAKE_CONTROL");
     if (fake && *fake) return true;
     char hyprctl_bin[SYNAPSE_PATH_MAX];
     if (resolve_hyprctl(hyprctl_bin, sizeof(hyprctl_bin)) < 0) return false;
     client_observation obs;
-    return find_provider_window(hyprctl_bin, p, &obs) == 0 && obs.found;
+    return find_provider_window(hyprctl_bin, p, &obs) == 0 && obs.found && obs.floating && obs.pinned;
 }
 
 static bool overview_action(const char *action) {
@@ -819,7 +890,7 @@ static int swipe(const char *direction, output_format format) {
     if (lockfd < 0 || flock(lockfd, LOCK_EX) < 0) { if (lockfd >= 0) close(lockfd); return 3; }
     char state[8];
     read_state(state_path, state);
-    if (current.kind == PROVIDER_WINDOW && strcmp(state, "hidden") != 0 && !window_provider_present(&current)) {
+    if (current.kind == PROVIDER_WINDOW && strcmp(state, "hidden") != 0 && !window_provider_overlay_active(&current)) {
         snprintf(state, sizeof(state), "hidden");
     }
     const char *action = "none";
