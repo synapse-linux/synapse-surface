@@ -1,13 +1,33 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Synapse Surface
+
+First-party source is MIT. See [license authority](docs/LICENSE-AUTHORITY.md)
+for the candidate provenance and the separate dependency/release boundaries.
 
 Synapse Surface is the generic C17 broker and layer-shell host for a replaceable
 desktop drawer. It owns four-finger swipe semantics, exact output anchoring,
 reveal animation and overview delegation. It does not implement or depend on
 coding-harness logic.
 
-The current declarative provider is a terminal argv. The overlay host runs it in
-VTE; a future terminal or WebKit provider can replace Harness without changing
-touchpad bindings or drawer geometry.
+The shipped declarative provider invokes `/usr/bin/herdr` without a subcommand.
+Herdr 0.8.2 documents that command as launch/attach to its persistent session;
+`ui` is not appended and monolithic `--no-session` mode is not selected. The
+VTE host and gesture bindings remain provider-neutral. `org.synapse.Surface.Herdr`
+is an owned integration identifier, not a claim that upstream ships that desktop file.
+
+This is a source candidate, not a live migration. Install the separately qualified
+Herdr package before selecting this configuration. `status` reports configuration
+and persisted drawer state, not executable availability or functional readiness.
+The existing host protocol does not acknowledge provider readiness; native failure,
+focus, resize and hide/reopen acceptance remain deployment gates. Do not fall back
+to Harness silently or treat a successful control write as a ready Herdr client.
+
+A running host retains the provider loaded at startup. Replacing this file does
+not migrate that host or existing Harness sessions. Inventory overrides and active
+sessions, retain the previous artifacts, and arrange an explicitly authorized host
+transition without restarting Hyprland or terminating sessions. Herdr uses its own
+state; automatic import of Harness sessions is not claimed. Canonical packaging,
+source-license migration and physical acceptance remain separate release gates.
 
 ## Semantics
 
@@ -46,7 +66,7 @@ Dependencies: `libsynapse-core`, `json-c`, GTK3, VTE3 and
 
 `data/60-synapse-surface.conf` is the current Hyprland 0.56 compatibility
 integration. It binds four-finger vertical gestures to this generic broker—not
-to Harness. The C host uses the overlay layer above the shell bar, anchors to the
+to Herdr or Harness. The C host uses the overlay layer above the shell bar, anchors to the
 exact left/right/top output edges, and animates height over 240 ms independently
 of global Hyprland animations. Provider replacement changes only provider data,
 not input bindings.
