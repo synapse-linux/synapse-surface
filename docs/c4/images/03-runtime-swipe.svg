@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="960" height="620" role="img" aria-labelledby="title desc">
+  <title id="title">Synapse Surface — Runtime View (Swipe State Machine and Host Control)</title>
+  <desc id="desc">Sequence diagram illustrating 4-finger swipe down from hidden, overview dismissal check, lazy _host launch, 240 ms layer-shell reveal, atomic state persistence, and hide without provider termination.</desc>
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .title { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; fill: #475569; }
+      .actor { fill: #1168bd; stroke: #0b4884; stroke-width: 1.5; rx: 7; }
+      .actor-ext { fill: #64748b; stroke: #475569; stroke-width: 1.5; rx: 7; }
+      .actor-text { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+      .actor-sub { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 9.5px; fill: #e2e8f0; text-anchor: middle; }
+      .lifeline { stroke: #94a3b8; stroke-width: 1.5; stroke-dasharray: 5 4; }
+      .msg { fill: none; stroke: #1e293b; stroke-width: 1.7; marker-end: url(#arrow); }
+      .msg-ret { fill: none; stroke: #475569; stroke-width: 1.4; stroke-dasharray: 4 3; marker-end: url(#arrow-gray); }
+      .msg-text { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.8px; font-weight: 600; fill: #0f172a; }
+      .note-box { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.2; rx: 6; }
+      .note-title { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.5px; font-weight: 700; fill: #0f172a; }
+      .note-text { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; fill: #334155; }
+      .alt-box { fill: #eff6ff; fill-opacity: 0.45; stroke: #93c5fd; stroke-width: 1.2; rx: 6; }
+      .alt-tag { fill: #1d4ed8; rx: 3; }
+      .alt-tag-text { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 9.5px; font-weight: 700; fill: #ffffff; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1e293b"/>
+    </marker>
+    <marker id="arrow-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="960" height="620"/>
+
+  <!-- Header -->
+  <text class="title" x="32" y="36">C4 Dynamic View — Runtime Swipe &amp; Host Control Flow</text>
+  <text class="subtitle" x="32" y="55">Serialized hidden -&gt; half reveal with overview priority, lazy _host startup, and session-preserving hide</text>
+
+  <!-- Lifelines -->
+  <!-- x centers: 95, 285, 480, 675, 865 -->
+  <rect class="actor-ext" x="28" y="74" width="134" height="44"/>
+  <text class="actor-text" x="95" y="93">Hyprland / CLI</text>
+  <text class="actor-sub" x="95" y="108">Gesture Trigger</text>
+  <line class="lifeline" x1="95" y1="118" x2="95" y2="594"/>
+
+  <rect class="actor" x="210" y="74" width="150" height="44"/>
+  <text class="actor-text" x="285" y="93">synapse-surface</text>
+  <text class="actor-sub" x="285" y="108">Broker (swipe)</text>
+  <line class="lifeline" x1="285" y1="118" x2="285" y2="594"/>
+
+  <rect class="actor-ext" x="408" y="74" width="144" height="44"/>
+  <text class="actor-text" x="480" y="93">Runtime / Overview</text>
+  <text class="actor-sub" x="480" y="108">flock, state, workspaces</text>
+  <line class="lifeline" x1="480" y1="118" x2="480" y2="594"/>
+
+  <rect class="actor" x="600" y="74" width="150" height="44"/>
+  <text class="actor-text" x="675" y="93">synapse-surface</text>
+  <text class="actor-sub" x="675" y="108">Detached _host</text>
+  <line class="lifeline" x1="675" y1="118" x2="675" y2="594"/>
+
+  <rect class="actor-ext" x="795" y="74" width="140" height="44"/>
+  <text class="actor-text" x="865" y="93">VTE Provider</text>
+  <text class="actor-sub" x="865" y="108">/usr/bin/herdr PTY</text>
+  <line class="lifeline" x1="865" y1="118" x2="865" y2="594"/>
+
+  <!-- Step 1 -->
+  <line class="msg" x1="95" y1="146" x2="281" y2="146"/>
+  <text class="msg-text" x="106" y="140">1. swipe down [--format json]</text>
+
+  <!-- Step 2 -->
+  <line class="msg" x1="285" y1="178" x2="476" y2="178"/>
+  <text class="msg-text" x="296" y="172">2. Validate provider.json; flock(LOCK_EX); read state ("hidden")</text>
+
+  <!-- Step 3: Overview priority check -->
+  <line class="msg" x1="285" y1="212" x2="476" y2="212"/>
+  <text class="msg-text" x="296" y="206">3. execv synapse-workspaces overview dismiss</text>
+
+  <line class="msg-ret" x1="480" y1="238" x2="289" y2="238"/>
+  <text class="msg-text" x="296" y="232">4. Exit != 0 (overview not open) [if exit 0 -&gt; action="overview-hide", stop]</text>
+
+  <!-- Alt box: Lazy host start -->
+  <rect class="alt-box" x="255" y="256" width="668" height="100"/>
+  <rect class="alt-tag" x="261" y="262" width="154" height="18"/>
+  <text class="alt-tag-text" x="268" y="274">opt [control.sock absent]</text>
+
+  <line class="msg" x1="285" y1="302" x2="671" y2="302"/>
+  <text class="msg-text" x="296" y="296">5. fork + setsid + execv(_host); poll control.sock up to 80 x 25 ms (2 s)</text>
+
+  <line class="msg" x1="675" y1="336" x2="861" y2="336"/>
+  <text class="msg-text" x="684" y="330">6. Bind control.sock (0600); spawn VTE PTY</text>
+
+  <!-- Step 7: Control command -->
+  <line class="msg" x1="285" y1="384" x2="671" y2="384"/>
+  <text class="msg-text" x="296" y="378">7. send("SHOW_HALF\n", MSG_NOSIGNAL) and close (no readiness ACK)</text>
+
+  <!-- Host animation note -->
+  <rect class="note-box" x="590" y="396" width="218" height="48"/>
+  <text class="note-title" x="600" y="413">Overlay Reveal (240 ms / 16 ms frames)</text>
+  <text class="note-text" x="600" y="427">show_all + KEYBOARD_MODE_EXCLUSIVE</text>
+  <text class="note-text" x="600" y="439">cubic ease-out -&gt; monitor_height / 2</text>
+
+  <!-- Step 8: Persist state -->
+  <line class="msg" x1="285" y1="468" x2="476" y2="468"/>
+  <text class="msg-text" x="296" y="462">8. synapse_atomic_write(state="half", 0600); flock(LOCK_UN)</text>
+
+  <!-- Step 9: JSON response -->
+  <line class="msg-ret" x1="285" y1="498" x2="99" y2="498"/>
+  <text class="msg-text" x="106" y="492">9. synapse.surface/v1 {state:"half", action:"show-half"}</text>
+
+  <!-- Hide summary band -->
+  <rect class="note-box" x="32" y="520" width="896" height="68"/>
+  <text class="note-title" x="48" y="540">Subsequent Transitions (Same Serialized Broker Path)</text>
+  <text class="note-text" x="48" y="557">• half + swipe down -&gt; SHOW_FULL (monitor_height) -&gt; state="full"   • half/full + swipe up -&gt; HIDE (animate to 1 px, KEYBOARD_MODE_NONE, gtk_widget_hide)</text>
+  <text class="note-text" x="48" y="574">• Provider PTY remains running while hidden (no SIGTERM).   • hidden + swipe up -&gt; synapse-workspaces overview show (state stays "hidden").</text>
+</svg>

@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT
+[[section-design-decisions]]
+== Architecture Decisions
+
+Each architectural decision is recorded in a single file under `docs/adr/` and
+indexed below.
+
+[cols="1,5,2,3",options="header"]
+|===
+|ADR |Title |Status |Date / Supersedes
+
+|link:../../adr/0001-declarative-provider-contract.adoc[ADR-0001]
+|Declarative versioned `synapse.surface.provider/v1` contract with bounded direct `argv`
+|Accepted
+|2026-09-26
+
+|link:../../adr/0002-overlay-layer-shell-vte-host.adoc[ADR-0002]
+|Exact overlay `gtk-layer-shell-0` + `vte-2.91` host with 240 ms animation and hide-without-termination
+|Accepted
+|2026-09-26 (Supersedes special-workspace geometry from `v0.1.0-alpha.2`)
+
+|link:../../adr/0003-overview-delegation-and-dismiss-priority.adoc[ADR-0003]
+|Delegate workspace overview to `synapse-workspaces` and prioritize dismiss on `hidden + down`
+|Accepted
+|2026-09-26
+
+|link:../../adr/0004-herdr-provider-candidate-and-mit-boundary.adoc[ADR-0004]
+|Select `/usr/bin/herdr` via declarative provider candidate and establish MIT first-party source boundary
+|Accepted
+|2026-09-26
+|===

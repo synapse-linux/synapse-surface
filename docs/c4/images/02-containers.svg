@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" role="img" aria-labelledby="title desc">
+  <title id="title">Synapse Surface — C4 Container and Building Block View</title>
+  <desc id="desc">Container view of Synapse Surface showing CLI and Swipe State Broker, Overlay Layer-Shell and VTE Host, Declarative Provider Config, Hyprland Gesture Profile, and external boundaries.</desc>
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .title { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; fill: #475569; }
+      .boundary { fill: #f8fafc; stroke: #334155; stroke-width: 1.5; stroke-dasharray: 7 4; rx: 12; }
+      .boundary-title { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: #1e293b; }
+      .box-container { fill: #438dd5; stroke: #2b6cb0; stroke-width: 1.5; rx: 9; }
+      .box-data { fill: #2b6cb0; stroke: #1e4e8c; stroke-width: 1.5; rx: 9; }
+      .box-ext { fill: #64748b; stroke: #475569; stroke-width: 1.5; rx: 9; }
+      .box-label { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+      .box-type { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; fill: #e2e8f0; text-anchor: middle; }
+      .box-desc { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.5px; fill: #f8fafc; text-anchor: middle; }
+      .edge { fill: none; stroke: #334155; stroke-width: 1.75; marker-end: url(#arrow); }
+      .edge-label { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 600; fill: #1e293b; text-anchor: middle; }
+      .edge-proto { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 9.5px; fill: #475569; text-anchor: middle; }
+      .label-bg { fill: #ffffff; fill-opacity: 0.94; }
+      .legend-text { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #334155; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="960" height="600"/>
+
+  <!-- Header -->
+  <text class="title" x="32" y="36">C4 Level 2 — Building Blocks: Synapse Surface</text>
+  <text class="subtitle" x="32" y="55">Single C17 binary (broker + detached _host) with declarative provider and gesture profiles</text>
+
+  <!-- System Boundary -->
+  <rect class="boundary" x="28" y="76" width="644" height="466"/>
+  <text class="boundary-title" x="46" y="98">Synapse Surface [Software System]</text>
+
+  <!-- Container 1: Hyprland Gesture Profile -->
+  <rect class="box-data" x="52" y="118" width="250" height="92"/>
+  <text class="box-label" x="177" y="144">Hyprland Gesture Profile</text>
+  <text class="box-type" x="177" y="159">[data/60-synapse-surface.conf]</text>
+  <text class="box-desc" x="177" y="177">Binds 4-finger down/up gestures to</text>
+  <text class="box-desc" x="177" y="192">/usr/bin/synapse-surface swipe</text>
+
+  <!-- Container 2: Declarative Provider Config -->
+  <rect class="box-data" x="392" y="118" width="256" height="92"/>
+  <text class="box-label" x="520" y="144">Declarative Provider Config</text>
+  <text class="box-type" x="520" y="159">[data/provider.json — provider/v1]</text>
+  <text class="box-desc" x="520" y="177">Protected regular file declaring</text>
+  <text class="box-desc" x="520" y="192">kind=terminal, id, desktopId, argv</text>
+
+  <!-- Container 3: CLI & Swipe State Broker -->
+  <rect class="box-container" x="52" y="274" width="268" height="114"/>
+  <text class="box-label" x="186" y="300">CLI &amp; Swipe State Broker</text>
+  <text class="box-type" x="186" y="315">[src/synapse_surface.c — main / swipe]</text>
+  <text class="box-desc" x="186" y="334">Parses CLI, validates provider.json,</text>
+  <text class="box-desc" x="186" y="349">serializes hidden/half/full via flock,</text>
+  <text class="box-desc" x="186" y="364">emits synapse.surface/v1 JSON</text>
+
+  <!-- Container 4: Overlay Layer-Shell & VTE Host -->
+  <rect class="box-container" x="378" y="274" width="270" height="114"/>
+  <text class="box-label" x="513" y="300">Overlay Layer-Shell &amp; VTE Host</text>
+  <text class="box-type" x="513" y="315">[src/synapse_surface.c — _host]</text>
+  <text class="box-desc" x="513" y="334">Detached GTK3/vte-2.91/layer-shell</text>
+  <text class="box-desc" x="513" y="349">overlay; 240 ms ease-out animation;</text>
+  <text class="box-desc" x="513" y="364">retains PTY on hide; max 5 respawns</text>
+
+  <!-- Internal note inside boundary -->
+  <rect x="52" y="438" width="596" height="84" rx="8" fill="#eef2ff" stroke="#94a3b8" stroke-width="1"/>
+  <text class="boundary-title" x="70" y="460">Shared C17 Libraries &amp; Contracts Linked into Both Roles</text>
+  <text class="legend-text" x="70" y="480">• libsynapse-core: synapse_read_file, synapse_mkdir_p, synapse_atomic_write, synapse_json_string</text>
+  <text class="legend-text" x="70" y="498">• json-c: strict JSON tokener parsing (no trailing garbage)  • Compile hardening: C17, PIE, Full RELRO, FORTIFY=3</text>
+  <text class="legend-text" x="70" y="514">• Zero provider business logic in C (verified by tests/run.sh grep gate)</text>
+
+  <!-- External Systems (Right column) -->
+  <rect class="box-ext" x="716" y="96" width="216" height="90"/>
+  <text class="box-label" x="824" y="122">Hyprland Compositor</text>
+  <text class="box-type" x="824" y="137">[External — Wayland]</text>
+  <text class="box-desc" x="824" y="155">Gesture dispatcher &amp;</text>
+  <text class="box-desc" x="824" y="170">overlay layer presentation</text>
+
+  <rect class="box-ext" x="716" y="214" width="216" height="90"/>
+  <text class="box-label" x="824" y="240">synapse-workspaces</text>
+  <text class="box-type" x="824" y="255">[External — PATH CLI]</text>
+  <text class="box-desc" x="824" y="273">overview dismiss /</text>
+  <text class="box-desc" x="824" y="288">overview show</text>
+
+  <rect class="box-ext" x="716" y="332" width="216" height="90"/>
+  <text class="box-label" x="824" y="358">Terminal Provider</text>
+  <text class="box-type" x="824" y="373">[External — /usr/bin/herdr]</text>
+  <text class="box-desc" x="824" y="391">Interactive PTY client</text>
+  <text class="box-desc" x="824" y="406">launched via direct argv</text>
+
+  <rect class="box-ext" x="716" y="450" width="216" height="90"/>
+  <text class="box-label" x="824" y="476">XDG Runtime Dir</text>
+  <text class="box-type" x="824" y="491">[Mode 0700 / Files 0600]</text>
+  <text class="box-desc" x="824" y="509">state, lock, and</text>
+  <text class="box-desc" x="824" y="524">control.sock</text>
+
+  <!-- Arrows -->
+  <!-- Gesture Profile -> CLI Broker -->
+  <path class="edge" d="M 177 210 L 177 272"/>
+  <rect class="label-bg" x="115" y="226" width="124" height="28" rx="3"/>
+  <text class="edge-label" x="177" y="238">triggers via Hyprland</text>
+  <text class="edge-proto" x="177" y="250">[swipe down | up]</text>
+
+  <!-- CLI Broker -> Provider Config -->
+  <path class="edge" d="M 272 274 L 444 212"/>
+  <rect class="label-bg" x="280" y="226" width="114" height="28" rx="3"/>
+  <text class="edge-label" x="337" y="238">lstat &amp; parse</text>
+  <text class="edge-proto" x="337" y="250">[every call]</text>
+
+  <!-- Host -> Provider Config -->
+  <path class="edge" d="M 520 274 L 520 212"/>
+  <rect class="label-bg" x="466" y="228" width="108" height="28" rx="3"/>
+  <text class="edge-label" x="520" y="240">reads once</text>
+  <text class="edge-proto" x="520" y="252">[at _host startup]</text>
+
+  <!-- CLI Broker -> Layer Host -->
+  <path class="edge" d="M 320 331 L 376 331"/>
+  <rect class="label-bg" x="323" y="302" width="52" height="26" rx="3"/>
+  <text class="edge-label" x="349" y="313">IPC</text>
+  <text class="edge-proto" x="349" y="324">[sock]</text>
+
+  <!-- Host -> Hyprland -->
+  <path class="edge" d="M 648 296 L 714 150"/>
+  <rect class="label-bg" x="646" y="198" width="70" height="26" rx="3"/>
+  <text class="edge-label" x="681" y="209">overlay</text>
+  <text class="edge-proto" x="681" y="220">[Wayland]</text>
+
+  <!-- CLI Broker -> synapse-workspaces (routed cleanly) -->
+  <path class="edge" d="M 320 398 L 352 398 L 352 422 L 690 422 L 690 259 L 714 259"/>
+  <rect class="label-bg" x="642" y="242" width="66" height="24" rx="3"/>
+  <text class="edge-label" x="675" y="254">execv</text>
+
+  <!-- Host -> Terminal Provider -->
+  <path class="edge" d="M 648 362 L 714 377"/>
+  <rect class="label-bg" x="646" y="352" width="64" height="26" rx="3"/>
+  <text class="edge-label" x="678" y="363">VTE PTY</text>
+  <text class="edge-proto" x="678" y="374">[argv]</text>
+
+  <!-- Host/Broker -> Runtime Dir -->
+  <path class="edge" d="M 648 386 L 714 486"/>
+  <rect class="label-bg" x="646" y="424" width="68" height="26" rx="3"/>
+  <text class="edge-label" x="680" y="435">state/sock</text>
+  <text class="edge-proto" x="680" y="446">[0600]</text>
+
+  <!-- Legend -->
+  <rect x="32" y="562" width="14" height="14" rx="3" fill="#438dd5"/>
+  <text class="legend-text" x="52" y="573">Runtime Process Role (synapse-surface)</text>
+  <rect x="292" y="562" width="14" height="14" rx="3" fill="#2b6cb0"/>
+  <text class="legend-text" x="312" y="573">Declarative Config Asset</text>
+  <rect x="476" y="562" width="14" height="14" rx="3" fill="#64748b"/>
+  <text class="legend-text" x="496" y="573">External System / OS Boundary</text>
+</svg>

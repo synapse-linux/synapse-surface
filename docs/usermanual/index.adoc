@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: MIT
+= Synapse Surface — User Manual
+:doctype: article
+:toc: left
+:toclevels: 3
+:icons: font
+:sectlinks:
+:imagesdir: images
+
+This manual explains how to use, configure, control, and troubleshoot **Synapse
+Surface** (`0.1.0-alpha.6`), the generic four-finger swipe drawer broker and
+Wayland overlay terminal host. For system design, C4 views, ADRs, and quality
+requirements, see the link:../arc42/arc42-template.adoc[arc42 Architecture Documentation].
+
+== Overview and Prerequisites
+
+Synapse Surface slides a borderless terminal drawer down from the top edge of
+the active display over the upper shell bar. The drawer is provider-neutral: it
+runs whichever terminal command is declared in `provider.json`.
+
+=== Prerequisites
+
+* Linux `x86-64` desktop running a Wayland compositor with
+  `wlr-layer-shell-unstable-v1` support (Hyprland 0.56 compatibility profile is
+  provided in `data/60-synapse-surface.conf`).
+* Runtime libraries: `libsynapse-core`, `json-c`, `gtk+-3.0`, `vte-2.91`, and
+  `gtk-layer-shell-0`.
+* An installed terminal provider matching `provider.json` (the `0.1.0-alpha.6`
+  candidate selects `/usr/bin/herdr`, which must be installed from its
+  separately qualified package before use).
+* Optional: `synapse-workspaces` available on `PATH` for workspace overview
+  handoff and preemptive dismissal.
+
+== Four-Finger Swipe State Machine
+
+Synapse Surface maps four-finger vertical trackpad swipes onto three persisted
+drawer states (`hidden`, `half`, `full`) and coordinates cleanly with the
+workspace overview:
+
+[cols="2,2,2,4",options="header"]
+|===
+|Current State |Gesture / Command |Next State |Behavior
+
+|`hidden` (overview open)
+|4-finger swipe **down** (`swipe down`)
+|`hidden`
+|Dismisses the open workspace overview via `synapse-workspaces overview dismiss`
+ (`action="overview-hide"`). Does **not** open the drawer.
+
+|`hidden` (overview closed)
+|4-finger swipe **down** (`swipe down`)
+|`half`
+|Starts the detached overlay host if not yet running and slides the drawer down
+ over 240 ms to half the monitor height (`action="show-half"`).
+
+|`half`
+|4-finger swipe **down** (`swipe down`)
+|`full`
+|Expands the drawer smoothly over 240 ms to full monitor height
+ (`action="expand-full"`).
+
+|`full`
+|4-finger swipe **down** (`swipe down`)
+|`full`
+|No-op (`action="none"`).
+
+|`half` or `full`
+|4-finger swipe **up** (`swipe up`)
+|`hidden`
+|Slides the drawer back to the top edge over 240 ms, releases keyboard focus,
+ and hides the window without terminating the provider (`action="hide"`).
+
+|`hidden`
+|4-finger swipe **up** (`swipe up`)
+|`hidden`
+|Delegates to `synapse-workspaces overview show` (`action="overview"`, or
+ `action="overview-unavailable"` if unavailable). Never opens the drawer.
+|===
+
+=== Visual Workflows
+
+// TODO: capture screenshot of Synapse Surface drawer revealed at half height over the upper shell bar on Hyprland (images/01-drawer-half.png)
+NOTE: *TODO: capture screenshot of* the half-height overlay drawer anchored
+across the top/left/right output edges above the shell bar after a four-finger
+swipe down from `hidden`.
+
+// TODO: capture screenshot of Synapse Surface drawer expanded to full monitor height (images/02-drawer-full.png)
+NOTE: *TODO: capture screenshot of* the full-height overlay drawer after a
+second four-finger swipe down from `half`.
+
+// TODO: capture screenshot of workspace overview opened via 4-finger swipe up from hidden state (images/03-overview-handoff.png)
+NOTE: *TODO: capture screenshot of* the `synapse-workspaces` overview triggered
+by a four-finger swipe up from `hidden` (and closed cleanly without opening the
+drawer on a downward swipe).
+
+== Session Preservation on Hide
+
+Hiding the drawer (`half -> hidden` or `full -> hidden`) never sends a
+termination signal to the hosted terminal provider:
+
+* The detached overlay host (`synapse-surface _host`) keeps the `VteTerminal`
+  widget, its 10,000-line scrollback buffer, and the running PTY process alive
+  in memory while hidden.
+* As soon as the 240 ms hide animation finishes, the host drops keyboard
+  interactivity to `GTK_LAYER_SHELL_KEYBOARD_MODE_NONE` and hides the window so
+  regular desktop windows immediately regain keyboard focus.
+* Swiping down again re-reveals the exact same running terminal session without
+  relaunching the provider.
+* If the provider process exits on its own, the host automatically respawns it
+  after 250 ms, up to 5 times per host lifetime.
+
+// TODO: capture screenshot of preserved terminal session output after hiding and reopening the drawer (images/04-session-preserved.png)
+NOTE: *TODO: capture screenshot of* the reopened drawer displaying preserved
+terminal output and active session state after a hide/reopen cycle.
+
+== Declarative `provider.json` Configuration
+
+Synapse Surface reads its provider definition from
+`/usr/share/synapse-surface/provider.json` by default, or from the file path
+specified in `SYNAPSE_SURFACE_PROVIDER`.
+
+=== Shipped Candidate Configuration (`data/provider.json`)
+
+[source,json]
+----
+{
+  "schema": "synapse.surface.provider/v1",
+  "kind": "terminal",
+  "id": "herdr",
+  "desktopId": "org.synapse.Surface.Herdr",
+  "argv": [
+    "/usr/bin/herdr"
+  ]
+}
+----
+
+* `schema`: Must be `"synapse.surface.provider/v1"` (other majors are rejected).
+* `kind`: Must be `"terminal"` (the only implemented host mode in `0.1.0-alpha.6`).
+* `id`: Safe ASCII identifier (`[a-zA-Z0-9._-]`, max 64 characters).
+* `desktopId`: Owned integration identifier (`[a-zA-Z0-9._-]`, max 64
+  characters). `org.synapse.Surface.Herdr` is a Synapse integration ID, not a
+  claim that upstream Herdr ships that `.desktop` file.
+* `argv`: Non-empty array of 1–8 non-empty strings (max 512 bytes each).
+  `argv[0]` must be an absolute path starting with `/`. Arguments are executed
+  directly without a shell.
+
+=== File Security Requirements
+
+`provider.json` is rejected with exit code `3` if any of these fail:
+
+* Must be a **regular file** (symlinks are refused via `lstat()`).
+* Must be owned by your user UID or `root` (`0`).
+* Must **not** be group- or world-writable (`chmod 0600` for user overrides or
+  `0644` owned by `root`).
+* Must be valid JSON with no trailing non-whitespace bytes and <= 64 KiB.
+
+=== Replacing a Provider on a Running Session
+
+IMPORTANT: A running `synapse-surface _host` loads `provider.json` **once at
+startup**. Editing `provider.json` on disk changes what `synapse-surface status`
+reports, but it does **not** migrate an already running host or automatically
+import existing `synapse-harness` sessions into `/usr/bin/herdr`. Before
+switching providers on a live desktop:
+
+1. Verify that the target provider package (for example `/usr/bin/herdr`) is
+   installed and qualified.
+2. Inventory any active terminal sessions and user `SYNAPSE_SURFACE_PROVIDER`
+   overrides, and keep a rollback copy of the prior `provider.json`.
+3. Plan an explicit host transition without restarting Hyprland or killing
+   unrelated windows or active work.
+
+=== Hyprland 0.56 Gesture Profile
+
+`data/60-synapse-surface.conf` binds four-finger vertical swipes to the generic
+broker (never directly to a provider binary):
+
+[source,ini]
+----
+gesture = 4, down, dispatcher, exec, /usr/bin/synapse-surface swipe down
+gesture = 4, up, dispatcher, exec, /usr/bin/synapse-surface swipe up
+----
+
+Lint Hyprland configuration before reloading and keep an exact rollback copy.
+
+== CLI Controls
+
+Synapse Surface exposes a deterministic `en_US` CLI suitable for interactive
+checks, keybindings, and scripting:
+
+[source,sh]
+----
+synapse-surface --version
+synapse-surface status [--format text|json]
+synapse-surface swipe down [--format text|json]
+synapse-surface swipe up [--format text|json]
+----
+
+=== Sample `synapse.surface/v1` JSON Output
+
+[source,json]
+----
+{"schema":"synapse.surface/v1","provider":"herdr","desktopId":"org.synapse.Surface.Herdr","state":"hidden","action":"status","overviewAvailable":false}
+----
+
+NOTE: `synapse-surface status` reads `provider.json` and the persisted state
+file only. It never starts `_host`, never connects to `control.sock`, and does
+not verify whether the provider executable is installed or responsive.
+
+=== Environment Variables
+
+[cols="2,4",options="header"]
+|===
+|Variable |Purpose
+
+|`SYNAPSE_SURFACE_PROVIDER`
+|Override path to `provider.json` (must still pass regular-file, ownership, and
+ mode checks).
+
+|`SYNAPSE_SURFACE_RUNTIME_DIR`
+|Override absolute runtime directory (defaults to
+ `$XDG_RUNTIME_DIR/synapse-surface`, enforced mode `0700`).
+
+|`XDG_RUNTIME_DIR`
+|Standard base directory when `SYNAPSE_SURFACE_RUNTIME_DIR` is unset.
+|===
+
+=== Exit Codes
+
+* `0` — Success.
+* `2` — Invalid subcommand, direction, or `--format` option.
+* `3` — Invalid/unprotected `provider.json`, runtime directory/lock error, or
+  state write error.
+* `4` — Could not connect to or send a command to the detached `_host` socket
+  (`control.sock`).
+
+== Troubleshooting
+
+[cols="2,3,3",options="header"]
+|===
+|Symptom |Likely Cause |Resolution
+
+|`provider configuration is not a protected regular file` (exit `3`)
+|`provider.json` is a symlink, missing, owned by another non-root user, or
+ writable by group/others (`0022`).
+|Use a regular file owned by your user (`chmod 0600`) or root (`chmod 0644`).
+
+|`provider configuration violates schema v1` (exit `3`)
+|Wrong `schema` major, `kind` other than `"terminal"`, relative `argv[0]`,
+ empty or >8 arguments, or unsafe characters in `id`/`desktopId`.
+|Ensure `schema` is `"synapse.surface.provider/v1"`, `kind` is `"terminal"`,
+ `argv[0]` starts with `/`, and IDs use only `[a-zA-Z0-9._-]`.
+
+|`swipe down` returns exit `4`
+|`_host` failed to start (e.g., no Wayland display / `gtk_init_check` failed,
+ missing `gtk-layer-shell-0`) or did not bind `control.sock` within 2 s.
+|Verify Wayland session environment (`WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`) and
+ check that no stale unreadable files block `$XDG_RUNTIME_DIR/synapse-surface/`.
+
+|`status` shows `herdr`, but drawer still displays old provider
+|An existing `_host` process started before `provider.json` was changed and
+ retains its startup provider in memory.
+|Inspect active sessions, save work, and execute an explicit host transition
+ without restarting Hyprland.
+
+|`swipe up` from `hidden` reports `action="overview-unavailable"`
+|`synapse-workspaces` is not on `PATH` or exited non-zero when asked to show
+ the overview.
+|Install/enable `synapse-workspaces` on `PATH` and verify
+ `synapse-workspaces overview show`.
+
+|Drawer opens blank or closes immediately after reveal
+|The configured provider executable (such as `/usr/bin/herdr`) is missing or
+ exits repeatedly (auto-respawn stops after 5 attempts).
+|Confirm `argv[0]` exists and is executable; test running the provider command
+ directly in a terminal to inspect its exit reason.
+|===

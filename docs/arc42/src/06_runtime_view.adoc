@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+[[section-runtime-view]]
+== Runtime View
+
+=== Overview of Key Runtime Flows
+
+All interactive behavior flows through the serialized `swipe()` state machine
+and the detached `_host` overlay process.
+
+.C4 Dynamic View — Four-Finger Swipe Down, Overview Check, Lazy Host Launch, and Hide Preservation
+image::../../c4/images/03-runtime-swipe.svg[Runtime sequence diagram showing 4-finger swipe down, provider validation, flock state read, overview dismiss check, lazy _host launch, SHOW_HALF over control.sock, 240 ms animation, atomic state write, and subsequent hide behavior,width=760]
+
+=== Scenario 1: Swipe Down from `hidden` to `half` to `full`
+
+1. Hyprland (via `60-synapse-surface.conf`) or a user invokes
+   `synapse-surface swipe down [--format json]`.
+2. The broker validates `provider.json` (`load_provider()`), prepares the
+   mode-`0700` runtime directory, and acquires `flock(LOCK_EX)` on `lock`
+   (`O_NOFOLLOW`, mode `0600`).
+3. Reading `state` yields `"hidden"`. The broker first calls
+   `synapse-workspaces overview dismiss`. When no overview is open (non-zero
+   exit or binary absent), execution proceeds to reveal the drawer.
+4. `send_host()` connects to `control.sock`. If no host is listening,
+   `launch_host()` forks a detached session (`setsid()`) running
+   `synapse-surface _host` and polls `control.sock` up to 80 times at 25 ms
+   intervals (2 s maximum).
+5. `_host` validates `provider.json`, binds mode-`0600` `control.sock`,
+   configures the overlay layer-shell window (`TOP | LEFT | RIGHT`,
+   `exclusive_zone = -1`, `KEYBOARD_MODE_NONE`), creates `VteTerminal`, and
+   spawns the provider asynchronously via `vte_terminal_spawn_async()`.
+6. The broker sends `"SHOW_HALF\n"` with `MSG_NOSIGNAL`, closes the socket,
+   atomically writes `"half\n"` (`0600`) to `state`, releases `flock`, and
+   prints `synapse.surface/v1` JSON (`state="half"`, `action="show-half"`).
+7. `_host` receives `SHOW_HALF`, maps the window (`gtk_widget_show_all()`),
+   enables `GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE`, focuses `VteTerminal`,
+   and animates height from current height to `monitor_height / 2` over 240 ms
+   using cubic ease-out (`1 - (1 - p)^3`, 16 ms frames).
+8. A subsequent `swipe down` while in state `"half"` sends `"SHOW_FULL\n"`,
+   animates to `monitor_height`, and persists `"full"`. Another `swipe down`
+   while `"full"` is a no-op (`action="none"`, no host command sent).
+
+=== Scenario 2: Swipe Down While Workspace Overview Is Open
+
+1. State is `"hidden"` and the workspace overview is currently displayed.
+2. `swipe down` invokes `synapse-workspaces overview dismiss`, which closes the
+   overview and exits `0`.
+3. The broker keeps state `"hidden"`, sends **no** command to `_host` (never
+   starting `_host` or revealing the drawer), writes `"hidden"`, and reports
+   `action="overview-hide"`, `overviewAvailable=true`.
+
+=== Scenario 3: Swipe Up (Hide Without Termination & Overview Handoff)
+
+* **From `half` or `full`:** The broker sends `"HIDE\n"` and writes `"hidden"`
+  (`action="hide"`). `_host` animates height down to `1` px over 240 ms; when
+  the animation completes (`progress >= 1.0 && hiding`), `_host` sets
+  `GTK_LAYER_SHELL_KEYBOARD_MODE_NONE` and calls `gtk_widget_hide()`. The
+  `VteTerminal` widget and its PTY child process remain alive in memory.
+* **From `hidden`:** The broker does not contact `_host`. It invokes
+  `synapse-workspaces overview show`, preserving state `"hidden"` and reporting
+  `action="overview"` (`overviewAvailable=true`) on exit `0` or
+  `action="overview-unavailable"` (`overviewAvailable=false`) otherwise.
+
+=== Scenario 4: Provider Exit, Respawn Cap, and Error Paths
+
+* **Provider exit:** When the VTE child terminates, `provider_exited()` schedules
+  a 250 ms timer (`g_timeout_add(250, respawn_provider, host)`) to re-invoke
+  `vte_terminal_spawn_async()`, capped at 5 restarts (`provider_restarts < 5`)
+  to prevent tight crash loops.
+* **Configuration or runtime failure:** Invalid JSON, symlinks, unsafe mode
+  (`0022`), unknown schema majors, or unwritable runtime directories fail fast
+  with exit code `3` and an error message on stderr (no JSON emitted on stdout).
+* **Host unreachable:** If `_host` cannot start or bind `control.sock` within
+  the 2 s poll window, `send_host()` fails, `swipe()` skips updating `state`,
+  and exits with code `4`.
+* **Read-only status query:** `synapse-surface status` never acquires `lock`,
+  never launches `_host`, and never probes the provider executable; it reports
+  validated configuration and persisted `state` only.

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: MIT
+= ADR-0001: Declarative Versioned Provider Contract with Bounded Direct argv
+
+*Status:* Accepted +
+*Date:* 2026-09-26 +
+*Scope:* `src/synapse_surface.c`, `data/provider.json`, `tests/provider_contract.py`, `tests/run.sh`
+
+== Context
+
+Synapse Surface must host a replaceable desktop drawer (originally paired with
+`synapse-harness` and now targeting `/usr/bin/herdr` as a candidate) without
+embedding provider-specific business logic, command strings, or shell
+evaluation inside the C17 broker or Hyprland gesture bindings.
+
+== Decision
+
+Define a strict, versioned declarative provider manifest schema
+`synapse.surface.provider/v1` loaded from `provider.json` (default
+`/usr/share/synapse-surface/provider.json`, overridable via
+`SYNAPSE_SURFACE_PROVIDER`):
+
+1. **Protected regular file gate:** `load_provider()` validates the file with
+   `lstat()` and rejects symlinks, non-regular files, files not owned by the
+   invoking UID or root (`0`), and files with group or world write bits
+   (`st_mode & 0022`).
+2. **Strict JSON & schema gate:** Maximum file size is 64 KiB (`CONFIG_LIMIT`).
+   `json-c` parses the full buffer with no trailing non-whitespace tokens.
+   `schema` must equal `"synapse.surface.provider/v1"` (rejecting unknown major
+   versions) and `kind` must equal `"terminal"`.
+3. **Bounded direct `argv`:** `id` and `desktopId` are constrained to safe
+   ASCII tokens (`[a-zA-Z0-9._-]`, max 64 bytes). `argv` must be a non-empty
+   array of 1 to 8 non-empty strings (max 512 bytes each) where `argv[0]` begins
+   with `/`. No shell is ever invoked.
+4. **Provider-neutral C source:** `src/synapse_surface.c` must never hardcode
+   provider names or paths; `tests/run.sh` enforces this with a grep guard.
+
+== Consequences
+
+* Swapping the hosted terminal provider changes only declarative `provider.json`
+  data; Hyprland gesture bindings (`data/60-synapse-surface.conf`) and C code
+  remain unchanged.
+* Malformed, symlinked, world-writable, or schema-mismatched configurations
+  fail closed with exit code `3` and emit no success JSON on stdout.
+* Non-terminal provider kinds (such as a future WebKit surface) are explicitly
+  rejected until a new host mode and contract version are designed and tested.

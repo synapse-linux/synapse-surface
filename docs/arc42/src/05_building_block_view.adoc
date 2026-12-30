@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+[[section-building-block-view]]
+== Building Block View
+
+=== Level 1 — System Whitebox
+
+Synapse Surface consists of two runtime roles compiled into a single C17 binary
+(`src/synapse_surface.c`) plus two declarative runtime configuration assets
+installed under `/usr/share/synapse-surface/`.
+
+.C4 Level 2 — Building Blocks of Synapse Surface (implemented in `a282282`)
+image::../../c4/images/02-containers.svg[Synapse Surface Building Block Diagram showing Hyprland Gesture Profile, Declarative Provider Config, CLI and Swipe State Broker, Overlay Layer-Shell and VTE Host, and external boundaries,width=760]
+
+[cols="2,4,3",options="header"]
+|===
+|Building Block |Responsibility |Interfaces
+
+|CLI & Swipe State Broker (`src/synapse_surface.c` — `main`, `swipe`, `print_status`)
+|Parses CLI arguments (`status`, `swipe down\|up`, `--format text\|json`,
+ `--version`), validates `provider.json`, serializes `hidden`/`half`/`full`
+ state transitions under `flock`, delegates overview actions to
+ `synapse-workspaces`, lazily starts `_host`, sends control commands, and
+ formats `synapse.surface/v1` responses.
+|CLI argv/env, stdout/stderr, `provider.json`, `$RUNTIME_DIR/{state,lock,control.sock}`, `synapse-workspaces`
+
+|Overlay Layer-Shell & VTE Host (`src/synapse_surface.c` — `host_main`, `listener_ready`, `animate`, `spawn_provider`)
+|Runs as a detached GTK3 main-loop process (`synapse-surface _host`), loads
+ `provider.json` at startup, binds mode-`0600` `control.sock`, hosts a
+ `VteTerminal` inside an overlay `gtk-layer-shell` window, animates height over
+ 240 ms, toggles exclusive keyboard focus, retains the PTY when hidden, and
+ auto-respawns the provider up to 5 times on exit.
+|`control.sock` (`SHOW_HALF`, `SHOW_FULL`, `HIDE`), Wayland `wlr-layer-shell-unstable-v1`, VTE PTY (`argv`)
+
+|Declarative Provider Config (`data/provider.json`)
+|Declares the active terminal provider using `synapse.surface.provider/v1`
+ (`kind`, `id`, `desktopId`, bounded direct `argv`). Candidate `a282282` selects
+ `/usr/bin/herdr` with owned `org.synapse.Surface.Herdr`.
+|Read-only JSON file (`/usr/share/synapse-surface/provider.json` or `SYNAPSE_SURFACE_PROVIDER`)
+
+|Hyprland Gesture Profile (`data/60-synapse-surface.conf`)
+|Binds four-finger downward and upward swipes in Hyprland 0.56 directly to
+ `/usr/bin/synapse-surface swipe down` and `/usr/bin/synapse-surface swipe up`
+ without referencing any specific provider.
+|Hyprland configuration include
+|===
+
+=== Level 2 — Internal Decomposition of `src/synapse_surface.c`
+
+Although compiled as one compact C17 translation unit (488 lines), the source
+separates cleanly into six cohesive internal units:
+
+[cols="2,2,4",options="header"]
+|===
+|Internal Module |Key Functions |Responsibility
+
+|CLI & Formatter
+|`main`, `usage`, `parse_format`, `print_status`
+|Dispatches `_host`, `--version`, `status`, and `swipe`; formats deterministic
+ `en_US` text or `synapse.surface/v1` JSON via `synapse_json_string`.
+
+|Provider Loader & Validator
+|`config_path`, `safe_token`, `json_string`, `load_provider`
+|Enforces `lstat` regular-file/ownership/permission checks, 64 KiB cap, strict
+ `json-c` parsing without trailing bytes, `schema`/`kind` equality, safe-token
+ IDs (<= 64 bytes), and bounded absolute direct `argv` (1–8 args, <= 512 bytes).
+
+|Runtime State & Lock Manager
+|`runtime_paths`, `read_state`, `write_state`
+|Resolves and enforces mode-`0700` runtime directory; reads persisted drawer
+ state (defaulting safely to `hidden`); writes state atomically at mode `0600`.
+
+|Overview Delegation Adapter
+|`find_executable`, `run_quiet`, `overview_action`
+|Locates `synapse-workspaces` on `PATH` and invokes `overview dismiss` or
+ `overview show` via `fork()` + `execv()` with stdout/stderr silenced to
+ `/dev/null`.
+
+|Host Control IPC Client
+|`connect_control`, `launch_host`, `send_host`
+|Connects to `control.sock`; spawns detached `_host` via `/proc/self/exe` (or
+ `SYNAPSE_SURFACE_SELF`) and `setsid()` when absent, polling up to 80 × 25 ms
+ (2 s); writes newline-delimited commands or invokes `SYNAPSE_SURFACE_FAKE_CONTROL`.
+
+|Overlay Layer-Shell & VTE Engine
+|`listener_socket`, `monitor_height`, `set_height`, `animation_frame`, `animate`, `apply_host_command`, `listener_ready`, `spawn_provider`, `provider_exited`, `host_main`
+|Initializes GTK3/layer-shell overlay (`TOP\|LEFT\|RIGHT`, `exclusive_zone = -1`),
+ creates `VteTerminal` (10,000 scrollback lines, `mouse_autohide = TRUE`),
+ handles non-blocking `GIOChannel` control commands, runs 240 ms cubic ease-out
+ animations, manages keyboard focus grab/release, and caps respawns at 5.
+|===

@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MIT
+[[section-concepts]]
+== Crosscutting Concepts
+
+=== Security, Input Validation, and Trust Boundaries
+
+* **Protected configuration gate:** `load_provider()` uses `lstat()` (refusing
+  symlinks), requires `S_ISREG`, verifies `st_uid == getuid() || st_uid == 0`,
+  and rejects any group/world write permission (`st_mode & 0022`). Maximum
+  payload size is 64 KiB (`CONFIG_LIMIT`).
+* **Strict JSON & direct-`argv` execution:** `json_tokener_parse_ex()` rejects
+  malformed JSON and trailing non-whitespace bytes. Only `schema` =
+  `"synapse.surface.provider/v1"` and `kind` = `"terminal"` are accepted.
+  `id` and `desktopId` match `[a-zA-Z0-9._-]` (max 64 bytes). `argv` holds 1–8
+  non-empty strings (max 512 bytes each) with an absolute `argv[0]`. Neither
+  provider launches (`vte_terminal_spawn_async`) nor overview delegation
+  (`fork` + `execv`) ever invoke a shell.
+* **Runtime filesystem permissions:** `$RUNTIME_DIR` is forced to mode `0700`;
+  `state`, `lock` (`O_NOFOLLOW`), and `control.sock` are mode `0600`, ensuring
+  no local peer user can inject commands or hijack locks.
+* **Binary hardening:** Compiled with `-D_FORTIFY_SOURCE=3`,
+  `-fstack-protector-strong`, `-fPIE`, `-march=x86-64 -mtune=generic`, and
+  linked with `-Wl,-z,relro,-z,now -pie`.
+
+=== Concurrency and Atomic Persistence
+
+* Every `swipe` invocation acquires `flock(LOCK_EX)` on `$RUNTIME_DIR/lock`
+  before reading `$RUNTIME_DIR/state`, dispatching commands, and persisting the
+  updated state via `synapse_atomic_write(..., 0600)`.
+* Missing or unrecognized state files default safely to `"hidden"`.
+* If `send_host()` fails when a transition requires a host command, `state` is
+  not advanced, preventing persisted state from diverging on transport failure.
+
+=== Error Handling and Exit Codes
+
+[cols="1,3,3",options="header"]
+|===
+|Exit Code |Meaning |Observable Behavior
+
+|`0`
+|Success
+|Emits deterministic `en_US` text or `synapse.surface/v1` JSON on stdout.
+
+|`2`
+|Invalid CLI arguments or unsupported `--format` / direction
+|Prints usage text to stderr; emits nothing to stdout.
+
+|`3`
+|Provider configuration violation, runtime path/lock error, atomic state write
+ failure, or `_host` startup failure
+|Prints `synapse-surface: <reason>` to stderr (for provider failures); emits
+ no success JSON on stdout.
+
+|`4`
+|Failed to connect to or write a command to `control.sock`
+|Skips updating `$RUNTIME_DIR/state`, emits the attempted status line on stdout,
+ and exits `4`. Callers must check exit code `0` before trusting stdout.
+|===
+
+=== Focus Management and Session Continuity
+
+* When `_host` starts, keyboard interactivity is `GTK_LAYER_SHELL_KEYBOARD_MODE_NONE`
+  so an unmapped overlay never steals input.
+* On `SHOW_HALF` / `SHOW_FULL`, `_host` maps the window, switches to
+  `GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE`, and grabs focus onto `VteTerminal`.
+* On `HIDE`, `_host` animates to `1` px and on the final frame sets
+  `GTK_LAYER_SHELL_KEYBOARD_MODE_NONE` before calling `gtk_widget_hide()`,
+  leaving the VTE widget, scrollback buffer (10,000 lines), and provider PTY
+  intact.
+
+=== Localization and Schema Versioning
+
+* All human-readable CLI text, usage strings, and error diagnostics are
+  deterministic `en_US` regardless of session locale.
+* Machine outputs carry `"schema": "synapse.surface/v1"` with JSON escaping via
+  `synapse_json_string()`; provider manifests carry
+  `"schema": "synapse.surface.provider/v1"`. Unknown schema majors are rejected.
+
+=== Testability Strategy
+
+Offline contract tests (`make test`) exercise the compiled binary without a
+Wayland display or live provider:
+
+* `tests/test_distribution.py`: verifies MIT `LICENSE`, `SPDX-License-Identifier: MIT`
+  headers across `Makefile`, `src/`, and `tests/`, `docs/LICENSE-AUTHORITY.md`,
+  and immutable upstream protocol XML checksums when present.
+* `tests/run.sh`: exercises `--version`, `status --format json`, the full swipe
+  state machine, overview preemption (`overview-hide`), overview handoff
+  (`overview` / `overview-unavailable`), `0700`/`0600` permissions, malformed
+  JSON/symlink/CLI rejections, and a source grep guard proving
+  `src/synapse_surface.c` never mentions provider identities.
+* `tests/provider_contract.py`: validates the exact shipped `data/provider.json`
+  and runs 10 negative configuration mutation tests while confirming `status`
+  never creates `control.sock`.

@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+= ADR-0003: Overview Delegation to synapse-workspaces and Dismiss-First Priority
+
+*Status:* Accepted +
+*Date:* 2026-09-26 +
+*Scope:* `src/synapse_surface.c` (`overview_action`, `swipe`), `tests/run.sh`
+
+== Context
+
+Four-finger vertical trackpad gestures serve two desktop surfaces: swiping down
+reveals the drawer (`hidden -> half -> full`), while swiping up from `hidden`
+opens the workspace overview. When the workspace overview was already open, a
+four-finger downward swipe intended to close the overview previously fell
+through into `hidden + down`, inadvertently revealing the drawer in a single
+gesture.
+
+== Decision
+
+1. **Delegate overview actions to `synapse-workspaces`:** Resolve
+   `synapse-workspaces` on `PATH` and invoke it directly via `fork()` +
+   `execv()` with stdout/stderr redirected to `/dev/null` (no shell evaluation,
+   no dispatcher noise in `synapse.surface/v1` output).
+2. **Preempt drawer reveal when overview is open:** On `swipe down` while in
+   state `hidden`, first invoke `synapse-workspaces overview dismiss`. If it
+   exits `0`, keep drawer state `hidden`, skip sending any command to `_host`,
+   and report `action="overview-hide"` with `overviewAvailable=true`.
+3. **Preserve `hidden` state on swipe up:** On `swipe up` while `hidden`,
+   invoke `synapse-workspaces overview show`. Report `action="overview"`
+   (`overviewAvailable=true`) on exit `0` or `action="overview-unavailable"`
+   (`overviewAvailable=false`) otherwise, without modifying drawer state or
+   launching `_host`.
+
+== Consequences
+
+* Closing an open workspace overview with a downward 4-finger swipe never
+  accidentally opens the drawer.
+* Synapse Surface remains cleanly decoupled from workspace compositor
+  internals and degrades gracefully (`overview-unavailable`, exit `0`) when
+  `synapse-workspaces` is absent or declines the action.
+* Because `overview dismiss` runs synchronously on every `hidden + down` swipe,
+  `synapse-workspaces` must remain fast and non-blocking.

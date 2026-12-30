@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: MIT
+// AsciiDoc configuration for Synapse Surface arc42 documentation
+:toc: left
+:toclevels: 3
+:toc-title: Table of Contents
+:icons: font
+:sectlinks:
+:revnumber: 8.2-EN
+:revdate: 2026-09-26
+:revremark: Synapse Surface 0.1.0-alpha.6 (a282282)

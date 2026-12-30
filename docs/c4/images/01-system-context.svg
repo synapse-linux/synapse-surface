@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-labelledby="title desc">
+  <title id="title">Synapse Surface — C4 System Context</title>
+  <desc id="desc">System context diagram showing Desktop User, Synapse Surface, Hyprland Compositor, synapse-workspaces, Terminal Provider, and XDG Runtime Storage.</desc>
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .title { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 20px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; fill: #475569; }
+      .box-person { fill: #08427b; stroke: #052e56; stroke-width: 1.5; rx: 10; }
+      .box-system { fill: #1168bd; stroke: #0b4884; stroke-width: 2; rx: 10; }
+      .box-ext { fill: #64748b; stroke: #475569; stroke-width: 1.5; rx: 10; }
+      .box-label { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 700; fill: #ffffff; text-anchor: middle; }
+      .box-type { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.5px; fill: #e2e8f0; text-anchor: middle; }
+      .box-desc { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #f1f5f9; text-anchor: middle; }
+      .edge { fill: none; stroke: #334155; stroke-width: 1.75; marker-end: url(#arrow); }
+      .edge-label { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.5px; font-weight: 600; fill: #1e293b; text-anchor: middle; }
+      .edge-proto { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 9.5px; fill: #475569; text-anchor: middle; }
+      .label-bg { fill: #ffffff; fill-opacity: 0.92; }
+      .legend-text { font-family: Inter, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #334155; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="960" height="560"/>
+
+  <!-- Header -->
+  <text class="title" x="32" y="38">C4 Level 1 — System Context: Synapse Surface</text>
+  <text class="subtitle" x="32" y="57">Generic C17 drawer broker and Wayland overlay host (0.1.0-alpha.6, a282282)</text>
+
+  <!-- Person: Desktop User -->
+  <rect class="box-person" x="370" y="78" width="220" height="84"/>
+  <text class="box-label" x="480" y="106">Desktop User</text>
+  <text class="box-type" x="480" y="122">[Person]</text>
+  <text class="box-desc" x="480" y="140">4-finger trackpad swipes, CLI queries,</text>
+  <text class="box-desc" x="480" y="154">and interactive terminal input</text>
+
+  <!-- External: Hyprland Compositor -->
+  <rect class="box-ext" x="44" y="232" width="226" height="104"/>
+  <text class="box-label" x="157" y="260">Hyprland Compositor</text>
+  <text class="box-type" x="157" y="276">[External System — Wayland]</text>
+  <text class="box-desc" x="157" y="295">Dispatches 4-finger vertical gestures</text>
+  <text class="box-desc" x="157" y="310">(0.56 profile) and composites</text>
+  <text class="box-desc" x="157" y="325">wlr-layer-shell-unstable-v1 overlay</text>
+
+  <!-- Primary System: Synapse Surface -->
+  <rect class="box-system" x="355" y="224" width="250" height="120"/>
+  <text class="box-label" x="480" y="254">Synapse Surface</text>
+  <text class="box-type" x="480" y="271">[Software System — C17 / GTK3]</text>
+  <text class="box-desc" x="480" y="291">Generic swipe state broker and</text>
+  <text class="box-desc" x="480" y="306">overlay layer-shell VTE host.</text>
+  <text class="box-desc" x="480" y="321">Owns state, animation, focus, and</text>
+  <text class="box-desc" x="480" y="336">declarative provider validation.</text>
+
+  <!-- External: synapse-workspaces -->
+  <rect class="box-ext" x="690" y="232" width="226" height="104"/>
+  <text class="box-label" x="803" y="260">synapse-workspaces</text>
+  <text class="box-type" x="803" y="276">[External System — CLI Broker]</text>
+  <text class="box-desc" x="803" y="295">Handles workspace overview show</text>
+  <text class="box-desc" x="803" y="310">and preemptive dismiss on downward</text>
+  <text class="box-desc" x="803" y="325">swipe while overview is open</text>
+
+  <!-- External: Terminal Provider -->
+  <rect class="box-ext" x="150" y="408" width="260" height="100"/>
+  <text class="box-label" x="280" y="436">Terminal Provider (Replaceable)</text>
+  <text class="box-type" x="280" y="452">[External System — Candidate: /usr/bin/herdr]</text>
+  <text class="box-desc" x="280" y="471">Hosted inside VTE PTY via bounded</text>
+  <text class="box-desc" x="280" y="486">direct argv; kept alive across hides</text>
+
+  <!-- External: XDG Runtime Storage -->
+  <rect class="box-ext" x="550" y="408" width="260" height="100"/>
+  <text class="box-label" x="680" y="436">XDG Runtime Storage</text>
+  <text class="box-type" x="680" y="452">[Local Filesystem — Mode 0700 / 0600]</text>
+  <text class="box-desc" x="680" y="471">Persists drawer state, flock file,</text>
+  <text class="box-desc" x="680" y="486">and AF_UNIX control.sock</text>
+
+  <!-- Arrows -->
+  <!-- User -> Hyprland -->
+  <path class="edge" d="M 370 132 L 157 132 L 157 230"/>
+  <rect class="label-bg" x="168" y="114" width="166" height="30" rx="4"/>
+  <text class="edge-label" x="251" y="127">4-finger trackpad swipes</text>
+  <text class="edge-proto" x="251" y="140">[libinput / Wayland gesture]</text>
+
+  <!-- User -> Synapse Surface -->
+  <path class="edge" d="M 480 162 L 480 222"/>
+  <rect class="label-bg" x="398" y="176" width="164" height="30" rx="4"/>
+  <text class="edge-label" x="480" y="189">CLI &amp; terminal keyboard</text>
+  <text class="edge-proto" x="480" y="202">[synapse.surface/v1, VTE]</text>
+
+  <!-- Hyprland -> Synapse Surface (top arrow) -->
+  <path class="edge" d="M 270 264 L 353 264"/>
+  <rect class="label-bg" x="275" y="236" width="76" height="24" rx="3"/>
+  <text class="edge-label" x="313" y="247">swipe down/up</text>
+  <text class="edge-proto" x="313" y="257">[exec]</text>
+
+  <!-- Synapse Surface -> Hyprland (bottom arrow) -->
+  <path class="edge" d="M 355 304 L 272 304"/>
+  <rect class="label-bg" x="275" y="309" width="76" height="24" rx="3"/>
+  <text class="edge-label" x="313" y="320">overlay layer</text>
+  <text class="edge-proto" x="313" y="330">[layer-shell]</text>
+
+  <!-- Synapse Surface -> synapse-workspaces -->
+  <path class="edge" d="M 605 284 L 688 284"/>
+  <rect class="label-bg" x="610" y="255" width="76" height="26" rx="3"/>
+  <text class="edge-label" x="648" y="266">overview</text>
+  <text class="edge-proto" x="648" y="278">[execv]</text>
+
+  <!-- Synapse Surface -> Terminal Provider -->
+  <path class="edge" d="M 418 344 L 320 406"/>
+  <rect class="label-bg" x="276" y="362" width="144" height="28" rx="4"/>
+  <text class="edge-label" x="348" y="374">Spawns direct argv</text>
+  <text class="edge-proto" x="348" y="386">[VTE PTY, no shell]</text>
+
+  <!-- Synapse Surface -> XDG Runtime Storage -->
+  <path class="edge" d="M 542 344 L 640 406"/>
+  <rect class="label-bg" x="540" y="362" width="154" height="28" rx="4"/>
+  <text class="edge-label" x="617" y="374">Atomic state &amp; lock</text>
+  <text class="edge-proto" x="617" y="386">[flock, control.sock]</text>
+
+  <!-- Legend -->
+  <rect x="32" y="524" width="14" height="14" rx="3" fill="#08427b"/>
+  <text class="legend-text" x="52" y="535">Person</text>
+  <rect x="115" y="524" width="14" height="14" rx="3" fill="#1168bd"/>
+  <text class="legend-text" x="135" y="535">Software System (in scope)</text>
+  <rect x="315" y="524" width="14" height="14" rx="3" fill="#64748b"/>
+  <text class="legend-text" x="335" y="535">External System / Local OS Boundary</text>
+</svg>

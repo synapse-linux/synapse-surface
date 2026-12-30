@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+[[section-introduction-and-goals]]
+== Introduction and Goals
+
+=== Requirements Overview
+
+Synapse Surface (`0.1.0-alpha.6`, baseline commit `a282282`) is a generic C17
+broker and Wayland overlay layer-shell host for a replaceable desktop drawer on
+Synapse Linux. Its primary responsibilities are:
+
+* **Declarative provider hosting:** Load a validated `synapse.surface.provider/v1`
+  JSON manifest (`provider.json`) specifying a terminal provider executable and
+  bounded direct `argv` without embedding provider business logic in C.
+* **Deterministic 4-finger swipe state machine:** Map vertical four-finger
+  gestures (`swipe down`, `swipe up`) cleanly across `hidden`, `half`, and
+  `full` states using exclusive `flock` serialization and atomic state writes.
+* **Exact overlay presentation and animation:** Render the drawer on the
+  Wayland overlay layer (`GTK_LAYER_SHELL_LAYER_OVERLAY`) anchored to the top,
+  left, and right output edges above the upper shell bar, animating height over
+  240 ms independently of global compositor animations.
+* **Session continuity:** Preserve the hosted terminal provider and its active
+  sessions when hiding the drawer, releasing exclusive keyboard focus cleanly.
+* **Overview handoff:** Delegate swipe-up from `hidden` to
+  `synapse-workspaces overview show` and preemptively dismiss an open overview
+  on swipe-down from `hidden` via `synapse-workspaces overview dismiss`.
+* **Stable machine and human CLI:** Provide deterministic `en_US` text and
+  `synapse.surface/v1` JSON output via `synapse-surface status`,
+  `synapse-surface swipe down|up`, and `synapse-surface --version`.
+
+NOTE: `a282282` is a source/packaging candidate that selects `/usr/bin/herdr`
+in `data/provider.json` under MIT first-party licensing. Live host migration,
+package admission, and native Wayland physical acceptance remain separate
+release gates.
+
+=== Quality Goals
+
+[cols="1,2,4",options="header"]
+|===
+|Priority |Quality Goal |Concrete Target
+
+|1
+|Security & Input Integrity
+|Zero shell evaluation of provider or overview arguments; protected regular-file
+ validation (`lstat`, owner UID/root, no `0022` write bits); mode-`0700`
+ runtime directory and mode-`0600` state/lock/socket files; hardened PIE C17
+ binary (`-D_FORTIFY_SOURCE=3`, Full RELRO, stack-protector-strong).
+
+|2
+|Provider Replaceability
+|Zero provider identifiers or executable paths hardcoded in
+ `src/synapse_surface.c` (verified by `tests/run.sh`); replacing the hosted
+ terminal provider edits only declarative `provider.json` data without touching
+ Hyprland gesture bindings.
+
+|3
+|Session & Focus Reliability
+|Hiding the drawer never terminates the hosted provider process or its
+ sessions, and always drops keyboard grab (`GTK_LAYER_SHELL_KEYBOARD_MODE_NONE`)
+ upon completion; concurrent swipes serialize through `flock(LOCK_EX)`.
+
+|4
+|Predictable Visual Responsiveness
+|Height reveal, expansion, and hide animations complete in 240 ms (`ANIMATION_MS`)
+ at 16 ms frames (`FRAME_MS`) with cubic ease-out, anchored flush to top/left/right
+ output edges above the shell bar regardless of global compositor animation settings.
+
+|5
+|Deterministic Offline Testability
+|CLI, schema rejection, state machine, overview preemption, file permissions,
+ and MIT/SPDX distribution boundaries verify deterministically offline via
+ `make test` without a Wayland compositor or live provider binary.
+|===
+
+=== Stakeholders
+
+[cols="2,2,4",options="header"]
+|===
+|Role |Contact / Owner |Expectations
+
+|Synapse Linux Owner & Maintainer
+|Mario Giustiniani (repository author)
+|Provider-neutral C17 broker, MIT first-party license provenance, strict
+ compiler/hardening/sanitizer gates, and safe migration boundaries.
+
+|Desktop End Users
+|Synapse Linux Wayland users
+|Smooth 4-finger swipe drawer over the shell bar, non-destructive hide/reopen,
+ clean overview handoff, and reliable keyboard focus release.
+
+|Compositor & Shell Integrators
+|Synapse Hyprland / Workspaces maintainers
+|Version-gated gesture profile (`60-synapse-surface.conf`), clean
+ `synapse-workspaces` overview delegation, and zero dispatcher noise in output.
+
+|Packaging & Release Engineers
+|Synapse ISO / Pacman packagers
+|Official `x86-64` baseline binary, auditable `LICENSE` and
+ `docs/LICENSE-AUTHORITY.md`, explicit candidate vs. live acceptance boundaries.
+
+|Terminal Provider Maintainers
+|Herdr / future provider packagers
+|Stable `synapse.surface.provider/v1` direct-`argv` contract without requiring
+ provider changes inside `synapse-surface`.
+|===

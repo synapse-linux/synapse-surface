@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MIT
+[[section-architecture-constraints]]
+== Architecture Constraints
+
+=== Technical Constraints
+
+[cols="2,4",options="header"]
+|===
+|Constraint |Background
+
+|Implementation language: C17
+|Single translation unit (`src/synapse_surface.c`) compiled with `-std=c17
+ -Wall -Wextra -Wpedantic -Werror`. Must pass strict GCC, Clang, sanitizer,
+ and static analyzer gates per `AGENTS.md`.
+
+|Target architecture & hardening
+|Release builds target the official `x86-64` baseline (`-march=x86-64
+ -mtune=generic`) with `-D_FORTIFY_SOURCE=3`, `-fstack-protector-strong`,
+ `-fPIE`, and `-Wl,-z,relro,-z,now -pie`.
+
+|GUI & Wayland runtime stack
+|Uses `gtk+-3.0`, `vte-2.91`, and `gtk-layer-shell-0` (relying on compositor
+ support for `wlr-layer-shell-unstable-v1`), plus `json-c` and `libsynapse-core`.
+
+|No shell evaluation
+|Provider commands (`vte_terminal_spawn_async`) and `synapse-workspaces` calls
+ (`fork` + `execv`) execute direct `argv` arrays only; shell expansion is
+ prohibited.
+
+|Runtime filesystem isolation
+|Per-user runtime directory (`$XDG_RUNTIME_DIR/synapse-surface` or
+ `SYNAPSE_SURFACE_RUNTIME_DIR`) must be mode `0700`; `state`, `lock`, and
+ `control.sock` must be mode `0600` (`O_NOFOLLOW` on lock).
+
+|Protected provider configuration
+|`provider.json` must be a regular file (`lstat`, `S_ISREG`, no symlinks),
+ owned by the current UID or root (`0`), not group/world writable (`0022`),
+ and at most 64 KiB (`CONFIG_LIMIT`).
+
+|Hyprland 0.56 gesture profile
+|`data/60-synapse-surface.conf` targets Hyprland 0.56 `gesture = 4, ...`
+ syntax and must be version-gated, linted before reload, and deployed with an
+ exact rollback copy.
+|===
+
+=== Organizational Constraints
+
+[cols="2,4",options="header"]
+|===
+|Constraint |Background
+
+|First-party MIT License
+|All reviewed first-party source, tests, build definitions, configs, and docs
+ carry `LICENSE` (MIT) and `SPDX-License-Identifier: MIT`, verified by
+ `tests/test_distribution.py` and documented in `docs/LICENSE-AUTHORITY.md`.
+ Third-party libraries and hosted providers retain their own licenses.
+
+|Git Flow branching
+|Feature work starts from and returns to `develop` (or explicit scoped feature
+ branches); `main` retains accepted release history only. No unapproved merge,
+ push, tag, or live deployment.
+
+|Separation of source candidate, packaging, and native acceptance
+|Passing offline `make test` does not establish live provider availability,
+ native Wayland rendering, focus/resize acceptance, or ISO/package admission.
+
+|Safe live host transitions
+|Operational rules prohibit restarting Hyprland, terminating unrelated windows,
+ modifying Wi-Fi, or killing active provider sessions during host transitions.
+|===
+
+=== Conventions
+
+[cols="2,4",options="header"]
+|===
+|Convention |Background
+
+|Deterministic `en_US` CLI output
+|Human-readable CLI output (`Synapse surface: provider=...`) and usage/error
+ diagnostics remain deterministic `en_US` regardless of session locale.
+
+|Versioned JSON schemas
+|CLI JSON uses `"schema": "synapse.surface/v1"`; provider configuration uses
+ `"schema": "synapse.surface.provider/v1"`. Unknown schema majors are rejected.
+
+|Owned integration identifiers
+|`desktopId` values such as `org.synapse.Surface.Herdr` represent owned
+ Synapse integration identifiers, not a claim that upstream ships that desktop
+ file.
+
+|Public documentation independence
+|Documentation describes Synapse Surface on its own terms without naming or
+ framing against unrelated proprietary products.
+|===
